@@ -342,6 +342,8 @@ class PlayState extends MusicBeatState
 		curStage = SONG.stage;
 
 		var stageData:StageFile = StageData.getStageFile(curStage);
+		// BNSYN: this mod has no Girlfriend. Never load a GF character on any stage/song.
+		stageData.hide_girlfriend = true;
 		defaultCamZoom = stageData.defaultZoom;
 
 		stageUI = "normal";
@@ -567,18 +569,22 @@ class PlayState extends MusicBeatState
 		noteGroup.cameras = [camHUD];
 		comboGroup.cameras = [camHUD];
 
+		bnsyn = new BNSYNMechanics(this, noteTypes);
+
 		startingSong = true;
 
 		#if LUA_ALLOWED
 		for (notetype in noteTypes)
-			startLuasNamed('custom_notetypes/' + notetype + '.lua');
+			if(!BNSYNNotes.isSpecial(notetype)) // BNSYN types are hardcoded; old .lua copies would double the effects
+				startLuasNamed('custom_notetypes/' + notetype + '.lua');
 		for (event in eventsPushed)
 			startLuasNamed('custom_events/' + event + '.lua');
 		#end
 
 		#if HSCRIPT_ALLOWED
 		for (notetype in noteTypes)
-			startHScriptsNamed('custom_notetypes/' + notetype + '.hx');
+			if(!BNSYNNotes.isSpecial(notetype))
+				startHScriptsNamed('custom_notetypes/' + notetype + '.hx');
 		for (event in eventsPushed)
 			startHScriptsNamed('custom_events/' + event + '.hx');
 		#end
@@ -1782,6 +1788,7 @@ class PlayState extends MusicBeatState
 				var dunceNote:Note = unspawnNotes[0];
 				notes.insert(0, dunceNote);
 				dunceNote.spawned = true;
+				if(bnsyn != null) bnsyn.onNoteSpawn(dunceNote);
 
 				callOnLuas('onSpawnNote', [notes.members.indexOf(dunceNote), dunceNote.noteData, dunceNote.noteType, dunceNote.isSustainNote, dunceNote.strumTime]);
 				callOnHScript('onSpawnNote', [dunceNote]);
@@ -1790,6 +1797,9 @@ class PlayState extends MusicBeatState
 				unspawnNotes.splice(index, 1);
 			}
 		}
+
+		if(bnsyn != null && startedCountdown && !endingSong)
+			bnsyn.update(elapsed, curDecBeat);
 
 		if (generatedMusic)
 		{
@@ -2327,6 +2337,7 @@ class PlayState extends MusicBeatState
 	
 	public function moveCameraToGirlfriend()
 	{
+		if(gf == null) return; // BNSYN: no Girlfriend in this mod
 		camFollow.setPosition(gf.getMidpoint().x, gf.getMidpoint().y);
 		camFollow.x += gf.cameraPosition[0] + girlfriendCameraOffset[0];
 		camFollow.y += gf.cameraPosition[1] + girlfriendCameraOffset[1];
@@ -2688,6 +2699,8 @@ class PlayState extends MusicBeatState
 	}
 
 	public var strumsBlocked:Array<Bool> = [];
+	/** BNSYN note type mechanics (objects/BNSYNMechanics.hx). Null until create() reaches it. */
+	public var bnsyn:BNSYNMechanics;
 	private function onKeyPress(event:KeyboardEvent):Void
 	{
 
@@ -2711,6 +2724,7 @@ class PlayState extends MusicBeatState
 
 		var ret:Dynamic = callOnScripts('onKeyPressPre', [key]);
 		if(ret == LuaUtils.Function_Stop) return;
+		if(strumsBlocked[key] == true) return; // lane disabled (Trap / Nightmare Trap)
 
 		// more accurate hit time for the ratings?
 		var lastTime:Float = Conductor.songPosition;
@@ -2875,7 +2889,8 @@ class PlayState extends MusicBeatState
 				invalidateNote(note);
 		});
 
-		noteMissCommon(daNote.noteData, daNote);
+		if(!daNote.missNeutral) // BNSYN notes: missing them changes nothing
+			noteMissCommon(daNote.noteData, daNote);
 		stagesFunc(function(stage:BaseStage) stage.noteMiss(daNote));
 		var result:Dynamic = callOnLuas('noteMiss', [notes.members.indexOf(daNote), daNote.noteData, daNote.noteType, daNote.isSustainNote]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('noteMiss', [daNote]);
@@ -3116,6 +3131,7 @@ class PlayState extends MusicBeatState
 			if(!note.noteSplashData.disabled && !note.isSustainNote) spawnNoteSplashOnNote(note);
 		}
 
+		if(bnsyn != null) bnsyn.onPlayerHit(note);
 		stagesFunc(function(stage:BaseStage) stage.goodNoteHit(note));
 		var result:Dynamic = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('goodNoteHit', [note]);
@@ -3190,6 +3206,8 @@ class PlayState extends MusicBeatState
 
 		Note.globalRgbShaders = [];
 		backend.NoteTypesConfig.clearNoteTypesData();
+		BNSYNNotes.clearCache();
+		bnsyn = null;
 
 		NoteSplash.configs.clear();
 		instance = null;
@@ -3229,6 +3247,7 @@ class PlayState extends MusicBeatState
 		iconP2.updateHitbox();
 
 		characterBopper(curBeat);
+		if(bnsyn != null) bnsyn.beatHit(curBeat);
 
 		super.beatHit();
 		lastBeatHit = curBeat;

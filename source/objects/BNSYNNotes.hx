@@ -1,0 +1,191 @@
+package objects;
+
+/**
+ * BNSYN hardcoded note types (Psych Engine 1.0.4).
+ *
+ * This file only handles per-note SETUP (gameplay flags + colours), applied the moment a note
+ * gets its type in Note.set_noteType. All runtime behaviour (timers, stacks, lane blocking,
+ * transparency, speed, drains) lives in objects/BNSYNMechanics.hx.
+ *
+ * Every tuning number for every note type is in the CONFIG block below.
+ */
+class BNSYNNotes
+{
+	// ---------------------------------------------------------------- note type names
+	public static inline var TRAP:String            = 'Trap Note';
+	public static inline var NIGHTMARE_TRAP:String  = 'Nightmare Trap Note';
+	public static inline var WHITE:String           = 'White Note';
+	public static inline var ALTERED_INFERNO:String = 'Altered Inferno Note';
+	public static inline var NIGHTMARE_BLACK:String = 'Nightmare Black Note';
+	public static inline var BASS:String            = 'Bass Note';
+	public static inline var INFERNO:String         = 'Inferno Note';
+	public static inline var SPEED:String           = 'Speed Note';
+	public static inline var BLACKOUT_SPEED:String  = 'Blackout Speed Note';
+	public static inline var ASH:String             = 'Ash Note';
+	public static inline var BLACK:String           = 'Black Note';
+
+	/** Order shown in the Chart Editor's note type dropdown. */
+	public static final ALL:Array<String> = [
+		TRAP, NIGHTMARE_TRAP, WHITE, ALTERED_INFERNO, NIGHTMARE_BLACK,
+		BASS, INFERNO, SPEED, BLACKOUT_SPEED, ASH, BLACK
+	];
+
+	// ---------------------------------------------------------------- CONFIG
+	// Trap Note: blocks its own lane for this many seconds (per-song overrides in trapDuration()).
+	public static var TRAP_DURATION:Float = 5;
+	// Nightmare Trap: blocks the struck lane + one adjacent lane.
+	public static var NIGHTMARE_TRAP_DURATION:Float = 2;
+	// Adjacent lane per direction: left->down, down->up, up->right, right->up.
+	public static final NIGHTMARE_TRAP_ADJACENT:Array<Int> = [1, 2, 3, 2];
+	// Tint applied to a receptor while its lane is blocked.
+	public static var BLOCKED_STRUM_TINT:FlxColor = 0xFF703030;
+
+	// Black Note: ordinary notes start this transparent once the chart contains a Black Note...
+	public static var BLACK_START_TRANSPARENCY:Float = 0.50;
+	// ...each hit adds this much transparency...
+	public static var BLACK_STEP:Float = 0.025;
+	// ...up to this cap.
+	public static var BLACK_CAP:Float = 0.75;
+	// Each Black Note stack lasts this many seconds, independently. 0 = permanent.
+	public static var BLACK_STACK_DURATION:Float = 5;
+
+	// Nightmare Black Note: ordinary notes invisible for this long; another hit resets the timer.
+	public static var NIGHTMARE_BLACK_DURATION:Float = 1;
+	// Ordinary-note base opacity in Phantom Score (when the chart has Nightmare Black Notes).
+	public static var PHANTOM_BASE_ALPHA:Float = 0.10;
+
+	// White Note: atlas used for the reskin (images/<name>.png + .xml). If it doesn't exist,
+	// notes are recoloured white through the RGB shader instead, so no art is strictly needed.
+	public static var WHITE_TEXTURE:String = 'WHITE_assets';
+	public static var WHITE_FILL:FlxColor = 0xFFFFFFFF;
+	public static var WHITE_HIGHLIGHT:FlxColor = 0xFFFFFFFF;
+	public static var WHITE_OUTLINE:FlxColor = 0xFF8C8C8C;
+	// false = only ordinary notes go white (special notes stay readable). true = every note.
+	public static var WHITE_RESKINS_SPECIAL_NOTES:Bool = false;
+
+	// Altered Inferno: heal = normal hit health x this (per-song overrides in alteredInfernoMult()).
+	public static var ALTERED_INFERNO_MULT:Float = 5;
+
+	// Inferno: total drain (Psych max health is 2.0, so 0.5 = 25%) spread over INFERNO_TIME seconds.
+	public static var INFERNO_DRAIN:Float = 0.5;
+	public static var INFERNO_TIME:Float = 6;
+
+	// Speed Note: temporary scroll speed boost per hit (stands in for +50 BPM), stacks.
+	public static var SPEED_BOOST:Float = 0.5;
+	public static var SPEED_DURATION:Float = 5;
+	// Blackout Speed Note: permanent boost per hit.
+	public static var BLACKOUT_SPEED_BOOST:Float = 0.5;
+
+	// Ash Note: each stack drains this per beat (0.02 = 1% of max health) and lives this many beats.
+	public static var ASH_DRAIN_PER_STACK:Float = 0.02;
+	public static var ASH_STACK_BEATS:Float = 10;
+
+	// Bass Note: camera shake intensity / duration.
+	public static var BASS_SHAKE:Float = 0.045;
+	public static var BASS_SHAKE_TIME:Float = 0.35;
+
+	// ---------------------------------------------------------------- per-song values
+	public static function currentSong():String
+		return PlayState.SONG != null ? Paths.formatToSongPath(PlayState.SONG.song) : '';
+
+	public static function trapDuration():Float
+	{
+		return switch(currentSong()) {
+			case 'countermelody': 3;
+			case 'last-refrain': 1.5;
+			default: TRAP_DURATION;
+		}
+	}
+
+	public static function alteredInfernoMult():Float
+		return currentSong() == 'termination' ? 7 : ALTERED_INFERNO_MULT;
+
+	public static function infernoInstant():Bool
+		return currentSong() == 'pyroclasm';
+
+	// ---------------------------------------------------------------- helpers
+	public static function isSpecial(type:String):Bool
+		return type != null && ALL.contains(type);
+
+	/** Notes the transparency / white-reskin mechanics act on. Animation-only types count as ordinary. */
+	public static function isOrdinary(type:String):Bool
+		return !isSpecial(type) && type != 'Hurt Note';
+
+	/** Notes the player should avoid: botplay skips them and they sort behind normal notes. */
+	static function isHarmful(type:String):Bool
+		return type != WHITE && type != ALTERED_INFERNO;
+
+	// ---------------------------------------------------------------- per-note setup
+	static var _textureChecks:Map<String, Bool> = new Map();
+
+	/** Called from Note.set_noteType. No-op for non-BNSYN types. */
+	public static function setupNote(note:Note, type:String):Void
+	{
+		if(!isSpecial(type)) return;
+
+		// Missing any BNSYN note is always health-neutral, never counts as a miss.
+		note.missHealth = 0;
+		note.missNeutral = true;
+
+		if(isHarmful(type))
+		{
+			// Same pattern as Hurt Note: the player side is never auto-missed / botplay-hit,
+			// the opponent side still "sings" them normally.
+			note.ignoreNote = note.mustPress;
+			note.lowPriority = true;
+		}
+
+		switch(type)
+		{
+			case 'Speed Note', 'Bass Note':
+				note.hitHealth = 0; // health-neutral on hit too
+			case 'Altered Inferno Note':
+				if(!note.isSustainNote) note.hitHealth *= alteredInfernoMult();
+		}
+
+		applyLook(note, type);
+	}
+
+	static function applyLook(note:Note, type:String):Void
+	{
+		// Optional custom art: images/noteSkins/BNSYN/<Type_Name>.png + .xml (e.g. Trap_Note.png).
+		if(!PlayState.isPixelStage)
+		{
+			var tex:String = 'noteSkins/BNSYN/' + type.replace(' ', '_');
+			if(!_textureChecks.exists(tex))
+				_textureChecks.set(tex, Paths.fileExists('images/$tex.png', IMAGE));
+			if(_textureChecks.get(tex) == true)
+			{
+				note.texture = tex;
+				return;
+			}
+		}
+
+		// Fallback: distinct colours through the RGB shader (fill, highlight, outline).
+		var c:Array<Int> = switch(type) {
+			case 'Trap Note':            [0xFFE07B00, 0xFFFFE0A0, 0xFF5A2A00];
+			case 'Nightmare Trap Note':  [0xFF8B0000, 0xFFFF7070, 0xFF2A0000];
+			case 'White Note':           [0xFFFFFFFF, 0xFFFFE680, 0xFF8A8A8A];
+			case 'Altered Inferno Note': [0xFF33DD55, 0xFFFFD000, 0xFF0B4D1A];
+			case 'Nightmare Black Note': [0xFF101010, 0xFF9B30FF, 0xFF000000];
+			case 'Bass Note':            [0xFF7B2CBF, 0xFFE0AAFF, 0xFF240046];
+			case 'Inferno Note':         [0xFFFF4500, 0xFFFFD000, 0xFF6B0000];
+			case 'Speed Note':           [0xFF00E5FF, 0xFFFFFFFF, 0xFF005F73];
+			case 'Blackout Speed Note':  [0xFF1A2A6C, 0xFF00E5FF, 0xFF000000];
+			case 'Ash Note':             [0xFF7A6A5A, 0xFFFF8C40, 0xFF2B2420];
+			case 'Black Note':           [0xFF202020, 0xFF808080, 0xFF000000];
+			default: null;
+		}
+		if(c == null || note.rgbShader == null) return;
+
+		note.rgbShader.r = c[0];
+		note.rgbShader.g = c[1];
+		note.rgbShader.b = c[2];
+		note.noteSplashData.r = c[0];
+		note.noteSplashData.g = c[1];
+		note.noteSplashData.b = c[2];
+	}
+
+	public static function clearCache():Void
+		_textureChecks.clear();
+}

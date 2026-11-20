@@ -46,7 +46,20 @@ class Note extends FlxSprite
 		'Hey!',
 		'Hurt Note',
 		'GF Sing',
-		'No Animation'
+		'No Animation',
+		// BNSYN note types (objects/BNSYNNotes.hx). Listed as literals on purpose:
+		// referencing another class's static here could run before that class is initialised.
+		'Trap Note',
+		'Nightmare Trap Note',
+		'White Note',
+		'Altered Inferno Note',
+		'Nightmare Black Note',
+		'Bass Note',
+		'Inferno Note',
+		'Speed Note',
+		'Blackout Speed Note',
+		'Ash Note',
+		'Black Note'
 	];
 
 	public var extraData:Map<String, Dynamic> = new Map<String, Dynamic>();
@@ -114,6 +127,8 @@ class Note extends FlxSprite
 	public var offsetY:Float = 0;
 	public var offsetAngle:Float = 0;
 	public var multAlpha:Float = 1;
+	/** Extra alpha multiplier driven by gameplay mechanics (BNSYN transparency notes). */
+	public var effectAlpha:Float = 1;
 	public var multSpeed(default, set):Float = 1;
 
 	public var copyX:Bool = true;
@@ -132,6 +147,8 @@ class Note extends FlxSprite
 	public var noAnimation:Bool = false;
 	public var noMissAnimation:Bool = false;
 	public var hitCausesMiss:Bool = false;
+	/** If true, missing this note has no effect at all: no health loss, no miss, no combo break. */
+	public var missNeutral:Bool = false;
 	public var distance:Float = 2000; //plan on doing scroll directions soon -bb
 
 	public var hitsoundDisabled:Bool = false;
@@ -226,6 +243,7 @@ class Note extends FlxSprite
 				case 'GF Sing':
 					gfNote = true;
 			}
+			BNSYNNotes.setupNote(this, value); // no-op unless it's a BNSYN note type
 			if (value != null && value.length > 1) NoteTypesConfig.applyNoteTypeData(this, value);
 			if (hitsound != 'hitsound' && hitsoundVolume > 0) Paths.sound(hitsound); //precache new sound for being idiot-proof
 			noteType = value;
@@ -519,7 +537,7 @@ class Note extends FlxSprite
 			angle = strumDirection - 90 + strumAngle + offsetAngle;
 
 		if(copyAlpha)
-			alpha = strumAlpha * multAlpha;
+			alpha = strumAlpha * multAlpha * effectAlpha;
 
 		if(copyX)
 			x = strumX + offsetX + Math.cos(angleDir) * distance;
