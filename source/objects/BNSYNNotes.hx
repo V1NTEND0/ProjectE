@@ -31,7 +31,7 @@ class BNSYNNotes
 	];
 
 	// ---------------------------------------------------------------- CONFIG
-	// Trap Note: blocks its own lane for this many seconds (per-song overrides in trapDuration()).
+	// Trap Note: blocks its own lane for this many seconds (Countermelody 3, Last Refrain 1.5: see resetConfig()).
 	public static var TRAP_DURATION:Float = 5;
 	// Nightmare Trap: blocks the struck lane + one adjacent lane.
 	public static var NIGHTMARE_TRAP_DURATION:Float = 2;
@@ -57,12 +57,14 @@ class BNSYNNotes
 	// White Note: plays exactly like a normal note (normal hit health, normal miss penalty);
 	// only its look differs. Art: images/noteSkins/BNSYN/White_Note.png + .xml, else recoloured white.
 
-	// Altered Inferno: heal = normal hit health x this (per-song overrides in alteredInfernoMult()).
+	// Altered Inferno: heal = normal hit health x this (Termination 7: see resetConfig()).
 	public static var ALTERED_INFERNO_MULT:Float = 5;
 
-	// Inferno: total drain (Psych max health is 2.0, so 0.5 = 25%) spread over INFERNO_TIME seconds.
+	// Inferno: total drain (Psych max health is 2.0, so 0.5 = 25%) spread over INFERNO_TIME seconds,
+	// or all at once when INFERNO_INSTANT is true.
 	public static var INFERNO_DRAIN:Float = 0.5;
 	public static var INFERNO_TIME:Float = 6;
+	public static var INFERNO_INSTANT:Bool = false;
 
 	// Speed Note: temporary scroll speed boost per hit (stands in for +50 BPM), stacks.
 	public static var SPEED_BOOST:Float = 0.5;
@@ -93,20 +95,49 @@ class BNSYNNotes
 	public static function currentSong():String
 		return PlayState.SONG != null ? Paths.formatToSongPath(PlayState.SONG.song) : '';
 
-	public static function trapDuration():Float
+	public static function trapDuration():Float return TRAP_DURATION;
+	public static function alteredInfernoMult():Float return ALTERED_INFERNO_MULT;
+	public static function infernoInstant():Bool return INFERNO_INSTANT;
+
+	// ---------------------------------------------------------------- reset per song
+	// Every value above can be changed by a song script, e.g. data/<song>/script.lua:
+	//   setPropertyFromClass('objects.BNSYNNotes', 'BLACK_STEP', 0.04)
+	// (use difficultyName to vary it per difficulty). resetConfig() runs at the start of every
+	// song, before any script, so a change never leaks into the next song.
+	static var _defaults:Map<String, Dynamic> = null;
+
+	static final CONFIG_FIELDS:Array<String> = [
+		'TRAP_DURATION', 'NIGHTMARE_TRAP_DURATION', 'BLOCKED_STRUM_TINT',
+		'BLACK_START_TRANSPARENCY', 'BLACK_STEP', 'BLACK_CAP', 'BLACK_STACK_DURATION',
+		'NIGHTMARE_BLACK_DURATION', 'PHANTOM_BASE_ALPHA', 'ALTERED_INFERNO_MULT',
+		'INFERNO_DRAIN', 'INFERNO_TIME', 'INFERNO_INSTANT',
+		'SPEED_BOOST', 'SPEED_DURATION', 'BLACKOUT_SPEED_BOOST',
+		'ASH_BEATS_PER_STACK', 'ASH_DRAIN_PER_STACK', 'ASH_HIT_SOUND', 'ASH_LETHAL_ABOVE_STACKS',
+		'ASH_SAFE_FLOOR', 'ASH_TEXT_COLOR', 'ASH_LETHAL_COLOR', 'BASS_SHAKE', 'BASS_SHAKE_TIME'
+	];
+
+	public static function resetConfig():Void
 	{
-		return switch(currentSong()) {
-			case 'countermelody': 3;
-			case 'last-refrain': 1.5;
-			default: TRAP_DURATION;
+		if(_defaults == null)
+		{
+			// First call: remember the values written in this file.
+			_defaults = new Map();
+			for (f in CONFIG_FIELDS) _defaults.set(f, Reflect.field(BNSYNNotes, f));
+		}
+		else
+		{
+			for (f in CONFIG_FIELDS) Reflect.setField(BNSYNNotes, f, _defaults.get(f));
+		}
+
+		// Per-song starting values (a song script can still change these).
+		switch(currentSong())
+		{
+			case 'countermelody': TRAP_DURATION = 3;
+			case 'last-refrain': TRAP_DURATION = 1.5;
+			case 'termination': ALTERED_INFERNO_MULT = 7;
+			case 'pyroclasm': INFERNO_INSTANT = true;
 		}
 	}
-
-	public static function alteredInfernoMult():Float
-		return currentSong() == 'termination' ? 7 : ALTERED_INFERNO_MULT;
-
-	public static function infernoInstant():Bool
-		return currentSong() == 'pyroclasm';
 
 	// ---------------------------------------------------------------- helpers
 	public static function isSpecial(type:String):Bool
@@ -147,8 +178,6 @@ class BNSYNNotes
 		{
 			case 'Speed Note', 'Bass Note':
 				note.hitHealth = 0; // health-neutral on hit too
-			case 'Altered Inferno Note':
-				if(!note.isSustainNote) note.hitHealth *= alteredInfernoMult();
 		}
 
 		applyLook(note, type);

@@ -173,6 +173,7 @@ class EditorPlayState extends MusicBeatSubstate
 
 	function setupBNSYN():Void
 	{
+		BNSYNNotes.resetConfig();
 		healthGain = ClientPrefs.getGameplaySetting('healthgain');
 		healthLoss = ClientPrefs.getGameplaySetting('healthloss');
 		strumBaseAlpha = [for (strum in strumLineNotes.members) strum != null ? strum.alpha : 1];
@@ -198,6 +199,7 @@ class EditorPlayState extends MusicBeatSubstate
 			getHealth: function() return health,
 			setHealth: function(v:Float) { setPlayHealth(v); },
 			playbackRate: function() return playbackRate,
+			healthGain: function() return healthGain,
 			shake: function(intensity:Float, time:Float) {
 				FlxG.cameras.list[FlxG.cameras.list.length - 1].shake(intensity, time);
 			},

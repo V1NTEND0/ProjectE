@@ -16,6 +16,7 @@ typedef BNSYNHost = {
 	var getHealth:Void->Float;
 	var setHealth:Float->Void;
 	var playbackRate:Void->Float;
+	var healthGain:Void->Float;
 	var shake:Float->Float->Void;
 	/** Fade the lanes (receptors + notes) and the HUD together. 1 = normal, 0 = invisible. */
 	var setHudAlpha:Float->Void;
@@ -34,6 +35,9 @@ typedef BNSYNHost = {
 class BNSYNMechanics
 {
 	var host:BNSYNHost;
+	var hasBlack:Bool = false;
+	var hasPhantom:Bool = false;
+	var started:Bool = false;
 
 	// Trap / Nightmare Trap: seconds left per lane. A lane is blocked while its timer is > 0,
 	// so overlapping blocks from either trap type extend each other instead of cancelling.
@@ -64,12 +68,10 @@ class BNSYNMechanics
 		this.host = host;
 		var has = function(t:String) return chartNoteTypes != null && chartNoteTypes.contains(t);
 
-		if(has(N.NIGHTMARE_BLACK) && N.currentSong() == 'phantom-score')
-			baseAlpha = N.PHANTOM_BASE_ALPHA;
-		else if(has(N.BLACK))
-			baseAlpha = 1 - N.BLACK_START_TRANSPARENCY;
-		hudAlpha = baseAlpha;
-		if(baseAlpha != 1) applyHudAlpha();
+		// The starting transparency is applied on the first update(), after song scripts
+		// have had their onCreate, so they can change it.
+		hasBlack = has(N.BLACK);
+		hasPhantom = has(N.NIGHTMARE_BLACK) && N.currentSong() == 'phantom-score';
 
 		if(has(N.ASH))
 		{
@@ -86,6 +88,13 @@ class BNSYNMechanics
 
 	public function update(elapsed:Float):Void
 	{
+		if(!started)
+		{
+			started = true;
+			if(hasPhantom) baseAlpha = N.PHANTOM_BASE_ALPHA;
+			else if(hasBlack) baseAlpha = 1 - N.BLACK_START_TRANSPARENCY;
+		}
+
 		// Lane blocks
 		for (i in 0...laneBlock.length)
 			if(laneBlock[i] > 0) laneBlock[i] = Math.max(0, laneBlock[i] - elapsed);
@@ -169,7 +178,9 @@ class BNSYNMechanics
 					FlxG.sound.play(Paths.sound(N.ASH_HIT_SOUND));
 				updateAshText();
 
-			// 'Altered Inferno Note': boosted hitHealth is set up in BNSYNNotes, nothing to do here.
+			case 'Altered Inferno Note':
+				// The engine already gave 1x hit health; add the rest of the multiplier.
+				host.setHealth(host.getHealth() + note.hitHealth * host.healthGain() * (N.alteredInfernoMult() - 1));
 			// 'White Note': a normal note with a white look, nothing to do here.
 		}
 

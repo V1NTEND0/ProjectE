@@ -268,6 +268,7 @@ class PlayState extends MusicBeatState
 	public static var nextReloadAll:Bool = false;
 	override public function create()
 	{
+		BNSYNNotes.resetConfig(); // BNSYN: fresh note settings for every song, before any script runs
 		//trace('Playback Rate: ' + playbackRate);
 		_lastLoadedModDirectory = Mods.currentModDirectory;
 		Paths.clearStoredMemory();
@@ -578,6 +579,7 @@ class PlayState extends MusicBeatState
 			getHealth: function() return health,
 			setHealth: function(v:Float) { health = v; },
 			playbackRate: function() return playbackRate,
+			healthGain: function() return healthGain,
 			shake: function(intensity:Float, time:Float) {
 				camGame.shake(intensity, time);
 				camHUD.shake(intensity * 0.6, time);
