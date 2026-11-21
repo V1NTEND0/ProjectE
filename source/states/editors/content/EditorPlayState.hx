@@ -334,6 +334,7 @@ class EditorPlayState extends MusicBeatSubstate
 			return;
 		}
 		notes.sort(FlxSort.byY, ClientPrefs.data.downScroll ? FlxSort.ASCENDING : FlxSort.DESCENDING);
+		if(bnsyn != null && !startingSong) bnsyn.beatHit();
 
 		super.beatHit();
 		lastBeatHit = curBeat;

@@ -53,10 +53,9 @@ class BNSYNMechanics
 	// Inferno Note: seconds left per drain
 	var infernoDrains:Array<Float> = [];
 
-	// Ash Note (Vs Radi acid style): one shared drain. Each hit adds a stack (stronger drain)
-	// and adds ASH_BEATS_PER_HIT beats to the remaining time. Everything clears when it runs out.
+	// Ash Note (Vs Radi acid): stacks + a beat countdown, see BNSYNNotes for the rules.
 	public var ashStacks(default, null):Int = 0;
-	var ashBeatsLeft:Float = 0;
+	var ashCountdown:Int = 0;
 	var ashText:FlxText;
 	var ashLastText:String = null;
 
@@ -125,7 +124,6 @@ class BNSYNMechanics
 			if(infernoDrains[i] <= 0) infernoDrains.splice(i, 1);
 		}
 
-		updateAsh(elapsed);
 		applyHudAlpha();
 	}
 
@@ -166,7 +164,9 @@ class BNSYNMechanics
 
 			case 'Ash Note':
 				ashStacks++;
-				ashBeatsLeft += N.ASH_BEATS_PER_HIT;
+				ashCountdown = N.ASH_BEATS_PER_STACK; // restarts, doesn't add
+				if(Paths.fileExists('sounds/${N.ASH_HIT_SOUND}.${Paths.SOUND_EXT}', SOUND))
+					FlxG.sound.play(Paths.sound(N.ASH_HIT_SOUND));
 				updateAshText();
 
 			// 'Altered Inferno Note': boosted hitHealth is set up in BNSYNNotes, nothing to do here.
@@ -240,28 +240,25 @@ class BNSYNMechanics
 
 	// ------------------------------------------------------------------ Ash (acid)
 
-	function updateAsh(elapsed:Float):Void
+	/** Call once per beat (same rules as Vs Radi's beatHit acid code). */
+	public function beatHit():Void
 	{
 		if(ashStacks <= 0) return;
 
-		var crochet:Float = Conductor.crochet; // ms per beat
-		var beats:Float = crochet > 0 ? (elapsed * 1000 * host.playbackRate()) / crochet : 0;
-		beats = Math.min(beats, ashBeatsLeft);
-
-		var health:Float = host.getHealth();
-		var newHealth:Float = health - N.ASH_DRAIN_PER_STACK * ashStacks * beats;
-
-		// Not lethal unless stacks exceed the limit: stop at the floor (never heals you up to it).
-		if(ashStacks <= N.ASH_LETHAL_ABOVE_STACKS)
-			newHealth = Math.max(newHealth, Math.min(health, N.ASH_SAFE_FLOOR));
-
-		if(newHealth != health) host.setHealth(newHealth);
-
-		ashBeatsLeft -= beats;
-		if(ashBeatsLeft <= 0)
+		ashCountdown--;
+		if(ashCountdown > 0)
 		{
-			ashBeatsLeft = 0;
-			ashStacks = 0;
+			var health:Float = host.getHealth();
+			var newHealth:Float = health - N.ASH_DRAIN_PER_STACK * ashStacks;
+			// Not lethal unless stacks exceed the limit: stop at the floor (never heals you up to it).
+			if(ashStacks <= N.ASH_LETHAL_ABOVE_STACKS)
+				newHealth = Math.max(newHealth, Math.min(health, N.ASH_SAFE_FLOOR));
+			if(newHealth != health) host.setHealth(newHealth);
+		}
+		else
+		{
+			ashCountdown = N.ASH_BEATS_PER_STACK;
+			ashStacks--;
 		}
 		updateAshText();
 	}
@@ -276,7 +273,7 @@ class BNSYNMechanics
 			return;
 		}
 
-		var str:String = 'ASH\nx$ashStacks\n' + Std.int(Math.max(1, Math.ceil(ashBeatsLeft)));
+		var str:String = 'ASH\nx$ashStacks\n$ashCountdown';
 		if(str != ashLastText)
 		{
 			ashText.text = str;

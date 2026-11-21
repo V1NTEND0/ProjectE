@@ -70,11 +70,15 @@ class BNSYNNotes
 	// Blackout Speed Note: permanent boost per hit.
 	public static var BLACKOUT_SPEED_BOOST:Float = 0.5;
 
-	// Ash Note (Vs Radi acid style): one shared, continuous drain.
-	// Each hit adds a stack (drain gets stronger) and adds ASH_BEATS_PER_HIT beats to how long it lasts.
-	public static var ASH_BEATS_PER_HIT:Float = 10;
-	// Drain per stack per beat (0.02 = 1% of Psych's 2.0 max health).
-	public static var ASH_DRAIN_PER_STACK:Float = 0.02;
+	// Ash Note, matching Vs Radi's acid notes:
+	//   hit        -> +1 stack, countdown restarts at ASH_BEATS_PER_STACK
+	//   every beat -> countdown -1; while it's above 0, health -= ASH_DRAIN_PER_STACK x stacks
+	//   countdown hits 0 -> one stack wears off, countdown restarts
+	public static var ASH_BEATS_PER_STACK:Int = 10;
+	// Health per stack per beat (Radi uses 0.005 = 0.25% of Psych's 2.0 max health).
+	public static var ASH_DRAIN_PER_STACK:Float = 0.005;
+	// Sound played on hit if it exists: sounds/Ash_Note.ogg
+	public static var ASH_HIT_SOUND:String = 'Ash_Note';
 	// The drain can only kill once stacks EXCEED this; otherwise health stops at ASH_SAFE_FLOOR.
 	public static var ASH_LETHAL_ABOVE_STACKS:Int = 3;
 	public static var ASH_SAFE_FLOOR:Float = 0.02;

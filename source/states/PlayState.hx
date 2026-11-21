@@ -3148,7 +3148,16 @@ class PlayState extends MusicBeatState
 			if(!note.noteSplashData.disabled && !note.isSustainNote) spawnNoteSplashOnNote(note);
 		}
 
-		if(bnsyn != null) bnsyn.onPlayerHit(note);
+		if(bnsyn != null)
+		{
+			bnsyn.onPlayerHit(note);
+			// Ash Note: Boyfriend flinches like Radi's acid notes, if the character has a 'hurt' animation.
+			if(note.noteType == BNSYNNotes.ASH && !note.isSustainNote && boyfriend != null && boyfriend.hasAnimation('hurt'))
+			{
+				boyfriend.playAnim('hurt', true);
+				boyfriend.specialAnim = true;
+			}
+		}
 		stagesFunc(function(stage:BaseStage) stage.goodNoteHit(note));
 		var result:Dynamic = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('goodNoteHit', [note]);
@@ -3264,6 +3273,7 @@ class PlayState extends MusicBeatState
 		iconP2.updateHitbox();
 
 		characterBopper(curBeat);
+		if(bnsyn != null) bnsyn.beatHit();
 
 		super.beatHit();
 		lastBeatHit = curBeat;
