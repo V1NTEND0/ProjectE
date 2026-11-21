@@ -119,12 +119,25 @@ class StoryMenuState extends MusicBeatState
 					lock.frames = ui_tex;
 					lock.animation.addByPrefix('lock', 'lock');
 					lock.animation.play('lock');
-					lock.ID = i;
+					lock.ID = num; // BNSYN fix: index into the SHOWN weeks (was i, which counts hidden weeks too and crashed)
 					grpLocks.add(lock);
 				}
 				num++;
 			}
 		}
+
+		// BNSYN fix: every week is hidden or locked-and-hidden -> show the "no weeks" screen instead of crashing.
+		if(loadedWeeks.length < 1)
+		{
+			FlxTransitionableState.skipNextTransIn = true;
+			persistentUpdate = false;
+			MusicBeatState.switchState(new states.ErrorState("NO WEEKS AVAILABLE FOR STORY MODE\n\nPress ACCEPT to go to the Week Editor Menu.\nPress BACK to return to Main Menu.",
+				function() MusicBeatState.switchState(new states.editors.WeekEditorState()),
+				function() MusicBeatState.switchState(new states.MainMenuState())));
+			return;
+		}
+		// BNSYN fix: the remembered week must be one that is actually shown.
+		if(curWeek >= loadedWeeks.length) curWeek = 0;
 
 		WeekData.setDirectoryFromWeek(loadedWeeks[0]);
 		var charArray:Array<String> = loadedWeeks[0].weekCharacters;
@@ -196,7 +209,7 @@ class StoryMenuState extends MusicBeatState
 
 	override function update(elapsed:Float)
 	{
-		if(WeekData.weeksList.length < 1)
+		if(WeekData.weeksList.length < 1 || loadedWeeks.length < 1)
 		{
 			if (controls.BACK && !movedBack && !selectedWeek)
 			{
