@@ -54,14 +54,8 @@ class BNSYNNotes
 	// Ordinary-note base opacity in Phantom Score (when the chart has Nightmare Black Notes).
 	public static var PHANTOM_BASE_ALPHA:Float = 0.10;
 
-	// White Note: atlas used for the reskin (images/<name>.png + .xml). If it doesn't exist,
-	// notes are recoloured white through the RGB shader instead, so no art is strictly needed.
-	public static var WHITE_TEXTURE:String = 'WHITE_assets';
-	public static var WHITE_FILL:FlxColor = 0xFFFFFFFF;
-	public static var WHITE_HIGHLIGHT:FlxColor = 0xFFFFFFFF;
-	public static var WHITE_OUTLINE:FlxColor = 0xFF8C8C8C;
-	// false = only ordinary notes go white (special notes stay readable). true = every note.
-	public static var WHITE_RESKINS_SPECIAL_NOTES:Bool = false;
+	// White Note: plays exactly like a normal note (normal hit health, normal miss penalty);
+	// only its look differs. Art: images/noteSkins/BNSYN/White_Note.png + .xml, else recoloured white.
 
 	// Altered Inferno: heal = normal hit health x this (per-song overrides in alteredInfernoMult()).
 	public static var ALTERED_INFERNO_MULT:Float = 5;
@@ -76,9 +70,16 @@ class BNSYNNotes
 	// Blackout Speed Note: permanent boost per hit.
 	public static var BLACKOUT_SPEED_BOOST:Float = 0.5;
 
-	// Ash Note: each stack drains this per beat (0.02 = 1% of max health) and lives this many beats.
+	// Ash Note (Vs Radi acid style): one shared, continuous drain.
+	// Each hit adds a stack (drain gets stronger) and adds ASH_BEATS_PER_HIT beats to how long it lasts.
+	public static var ASH_BEATS_PER_HIT:Float = 10;
+	// Drain per stack per beat (0.02 = 1% of Psych's 2.0 max health).
 	public static var ASH_DRAIN_PER_STACK:Float = 0.02;
-	public static var ASH_STACK_BEATS:Float = 10;
+	// The drain can only kill once stacks EXCEED this; otherwise health stops at ASH_SAFE_FLOOR.
+	public static var ASH_LETHAL_ABOVE_STACKS:Int = 3;
+	public static var ASH_SAFE_FLOOR:Float = 0.02;
+	public static var ASH_TEXT_COLOR:FlxColor = 0xFFFF8C40;
+	public static var ASH_LETHAL_COLOR:FlxColor = 0xFFFF3030;
 
 	// Bass Note: camera shake intensity / duration.
 	public static var BASS_SHAKE:Float = 0.045;
@@ -107,13 +108,9 @@ class BNSYNNotes
 	public static function isSpecial(type:String):Bool
 		return type != null && ALL.contains(type);
 
-	/** Notes the transparency / white-reskin mechanics act on. Animation-only types count as ordinary. */
-	public static function isOrdinary(type:String):Bool
-		return !isSpecial(type) && type != 'Hurt Note';
-
 	/** Notes the player should avoid: botplay skips them and they sort behind normal notes. */
 	static function isHarmful(type:String):Bool
-		return type != WHITE && type != ALTERED_INFERNO;
+		return type != ALTERED_INFERNO;
 
 	// ---------------------------------------------------------------- per-note setup
 	static var _textureChecks:Map<String, Bool> = new Map();
@@ -122,6 +119,13 @@ class BNSYNNotes
 	public static function setupNote(note:Note, type:String):Void
 	{
 		if(!isSpecial(type)) return;
+
+		// White Note is a normal note in every way except its colours.
+		if(type == WHITE)
+		{
+			applyLook(note, type);
+			return;
+		}
 
 		// Missing any BNSYN note is always health-neutral, never counts as a miss.
 		note.missHealth = 0;
@@ -165,7 +169,7 @@ class BNSYNNotes
 		var c:Array<Int> = switch(type) {
 			case 'Trap Note':            [0xFFE07B00, 0xFFFFE0A0, 0xFF5A2A00];
 			case 'Nightmare Trap Note':  [0xFF8B0000, 0xFFFF7070, 0xFF2A0000];
-			case 'White Note':           [0xFFFFFFFF, 0xFFFFE680, 0xFF8A8A8A];
+			case 'White Note':           [0xFFFFFFFF, 0xFFFFFFFF, 0xFF8A8A8A];
 			case 'Altered Inferno Note': [0xFF33DD55, 0xFFFFD000, 0xFF0B4D1A];
 			case 'Nightmare Black Note': [0xFF101010, 0xFF9B30FF, 0xFF000000];
 			case 'Bass Note':            [0xFF7B2CBF, 0xFFE0AAFF, 0xFF240046];

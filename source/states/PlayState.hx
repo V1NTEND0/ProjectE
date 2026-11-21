@@ -569,7 +569,25 @@ class PlayState extends MusicBeatState
 		noteGroup.cameras = [camHUD];
 		comboGroup.cameras = [camHUD];
 
-		bnsyn = new BNSYNMechanics(this, noteTypes);
+		bnsyn = new BNSYNMechanics({
+			notes: function() return notes,
+			playerStrums: function() return playerStrums,
+			strumsBlocked: function() return strumsBlocked,
+			getSpeed: function() return songSpeed,
+			setSpeed: function(v:Float) { songSpeed = v; },
+			getHealth: function() return health,
+			setHealth: function(v:Float) { health = v; },
+			playbackRate: function() return playbackRate,
+			shake: function(intensity:Float, time:Float) {
+				camGame.shake(intensity, time);
+				camHUD.shake(intensity * 0.6, time);
+			},
+			setHudAlpha: function(a:Float) { camHUD.alpha = a; }, // lanes + HUD all live on camHUD
+			addHud: function(spr:FlxSprite) {
+				spr.cameras = [camHUD];
+				uiGroup.add(spr);
+			}
+		}, noteTypes);
 
 		startingSong = true;
 
@@ -1788,7 +1806,6 @@ class PlayState extends MusicBeatState
 				var dunceNote:Note = unspawnNotes[0];
 				notes.insert(0, dunceNote);
 				dunceNote.spawned = true;
-				if(bnsyn != null) bnsyn.onNoteSpawn(dunceNote);
 
 				callOnLuas('onSpawnNote', [notes.members.indexOf(dunceNote), dunceNote.noteData, dunceNote.noteType, dunceNote.isSustainNote, dunceNote.strumTime]);
 				callOnHScript('onSpawnNote', [dunceNote]);
@@ -1799,7 +1816,7 @@ class PlayState extends MusicBeatState
 		}
 
 		if(bnsyn != null && startedCountdown && !endingSong)
-			bnsyn.update(elapsed, curDecBeat);
+			bnsyn.update(elapsed);
 
 		if (generatedMusic)
 		{
@@ -3247,7 +3264,6 @@ class PlayState extends MusicBeatState
 		iconP2.updateHitbox();
 
 		characterBopper(curBeat);
-		if(bnsyn != null) bnsyn.beatHit(curBeat);
 
 		super.beatHit();
 		lastBeatHit = curBeat;

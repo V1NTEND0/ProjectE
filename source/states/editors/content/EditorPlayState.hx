@@ -6,6 +6,8 @@ import backend.Rating;
 import objects.Note;
 import objects.NoteSplash;
 import objects.StrumNote;
+import objects.BNSYNMechanics;
+import objects.BNSYNNotes;
 
 import flixel.util.FlxSort;
 import flixel.util.FlxStringUtil;
@@ -66,6 +68,16 @@ class EditorPlayState extends MusicBeatSubstate
 	var guitarHeroSustains:Bool = false;
 
 	var _noteList:Array<Note>;
+
+	// BNSYN: playtest gets health + the custom note mechanics, so they can be tested from the editor.
+	var health:Float = 1;
+	var healthGain:Float = 1;
+	var healthLoss:Float = 1;
+	var deaths:Int = 0;
+	var strumsBlocked:Array<Bool> = [];
+	var strumBaseAlpha:Array<Float> = [];
+	var deathTxt:FlxText;
+	var bnsyn:BNSYNMechanics;
 	public function new(noteList:Array<Note>, allVocals:Array<FlxSound>)
 	{
 		super();
@@ -142,6 +154,7 @@ class EditorPlayState extends MusicBeatSubstate
 		
 		generateSong();
 		_noteList = null;
+		setupBNSYN();
 
 		FlxG.stage.addEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
 		FlxG.stage.addEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
@@ -156,6 +169,77 @@ class EditorPlayState extends MusicBeatSubstate
 		super.create();
 
 		cameras = [FlxG.cameras.list[FlxG.cameras.list.length - 1]];
+	}
+
+	function setupBNSYN():Void
+	{
+		healthGain = ClientPrefs.getGameplaySetting('healthgain');
+		healthLoss = ClientPrefs.getGameplaySetting('healthloss');
+		strumBaseAlpha = [for (strum in strumLineNotes.members) strum != null ? strum.alpha : 1];
+
+		deathTxt = new FlxText(0, FlxG.height * 0.42, FlxG.width, 'YOU WOULD HAVE DIED', 32);
+		deathTxt.setFormat(Paths.font("vcr.ttf"), 32, 0xFFFF3030, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		deathTxt.borderSize = 2;
+		deathTxt.scrollFactor.set();
+		deathTxt.visible = false;
+		add(deathTxt);
+
+		var chartTypes:Array<String> = [];
+		for (n in unspawnNotes)
+			if(n.noteType != null && n.noteType.length > 0 && !chartTypes.contains(n.noteType))
+				chartTypes.push(n.noteType);
+
+		bnsyn = new BNSYNMechanics({
+			notes: function() return notes,
+			playerStrums: function() return playerStrums,
+			strumsBlocked: function() return strumsBlocked,
+			getSpeed: function() return songSpeed,
+			setSpeed: function(v:Float) { setPlaySpeed(v); },
+			getHealth: function() return health,
+			setHealth: function(v:Float) { setPlayHealth(v); },
+			playbackRate: function() return playbackRate,
+			shake: function(intensity:Float, time:Float) {
+				FlxG.cameras.list[FlxG.cameras.list.length - 1].shake(intensity, time);
+			},
+			setHudAlpha: function(a:Float) {
+				for (i in 0...strumLineNotes.members.length)
+				{
+					var strum:StrumNote = strumLineNotes.members[i];
+					if(strum != null) strum.alpha = (i < strumBaseAlpha.length ? strumBaseAlpha[i] : 1) * a;
+				}
+				scoreTxt.alpha = a;
+				dataTxt.alpha = a;
+			},
+			addHud: function(spr:FlxSprite) { add(spr); }
+		}, chartTypes);
+	}
+
+	function setPlaySpeed(value:Float):Void
+	{
+		var ratio:Float = value / songSpeed;
+		if(ratio != 1)
+		{
+			for (note in notes.members) if(note != null) note.resizeByRatio(ratio);
+			for (note in unspawnNotes) note.resizeByRatio(ratio);
+		}
+		songSpeed = value;
+		noteKillOffset = Math.max(Conductor.stepCrochet, 350 / songSpeed * playbackRate);
+	}
+
+	var deathTxtTimer:FlxTimer;
+	function setPlayHealth(value:Float):Void
+	{
+		health = FlxMath.bound(value, 0, 2);
+		if(health <= 0)
+		{
+			// No game over in the playtest: count it, flash a warning, refill to half and keep going.
+			deaths++;
+			health = 1;
+			deathTxt.visible = true;
+			if(deathTxtTimer != null) deathTxtTimer.cancel();
+			deathTxtTimer = new FlxTimer().start(1.2, function(_) { deathTxt.visible = false; });
+		}
+		updateScore();
 	}
 
 	override function update(elapsed:Float)
@@ -201,6 +285,8 @@ class EditorPlayState extends MusicBeatSubstate
 				unspawnNotes.splice(index, 1);
 			}
 		}
+
+		if(!startingSong && bnsyn != null) bnsyn.update(elapsed);
 
 		keysCheck();
 		if(notes.length > 0)
@@ -671,6 +757,7 @@ class EditorPlayState extends MusicBeatSubstate
 	private function keyPressed(key:Int)
 	{
 		if(key < 0) return;
+		if(strumsBlocked[key] == true) return; // lane disabled (Trap / Nightmare Trap)
 
 		// more accurate hit time for the ratings?
 		var lastTime:Float = Conductor.songPosition;
@@ -767,7 +854,7 @@ class EditorPlayState extends MusicBeatSubstate
 					canHit = canHit && n.parent != null && n.parent.wasGoodHit;
 
 				if (canHit && n.isSustainNote) {
-					var released:Bool = !holdArray[n.noteData];
+					var released:Bool = !holdArray[n.noteData] || strumsBlocked[n.noteData] == true;
 					
 					if (!released)
 						goodNoteHit(n);
@@ -823,6 +910,8 @@ class EditorPlayState extends MusicBeatSubstate
 			if(combo > 9999) combo = 9999;
 			popUpScore(note);
 		}
+		setPlayHealth(health + note.hitHealth * healthGain);
+		if(bnsyn != null) bnsyn.onPlayerHit(note);
 
 		var spr:StrumNote = playerStrums.members[note.noteData];
 		if(spr != null) spr.playAnim('confirm', true);
@@ -833,6 +922,8 @@ class EditorPlayState extends MusicBeatSubstate
 	}
 	
 	function noteMiss(daNote:Note):Void { //You didn't hit the key and let it go offscreen, also used by Hurt Notes
+		if(daNote != null && daNote.missNeutral) return; // BNSYN notes: missing them changes nothing
+
 		//Dupe note remove
 		notes.forEachAlive(function(note:Note) {
 			if (daNote != note && daNote.mustPress && daNote.noteData == note.noteData && daNote.isSustainNote == note.isSustainNote && Math.abs(daNote.strumTime - note.strumTime) < 1)
@@ -874,6 +965,7 @@ class EditorPlayState extends MusicBeatSubstate
 
 		// score and data
 		songMisses++;
+		if(daNote != null) setPlayHealth(health - daNote.missHealth * healthLoss);
 		updateScore();
 		vocals.volume = 0;
 		combo = 0;
@@ -901,5 +993,8 @@ class EditorPlayState extends MusicBeatSubstate
 	}
 
 	function updateScore()
-		scoreTxt.text = 'Hits: $songHits | Misses: $songMisses';
+	{
+		var hp:Int = Math.round(health * 50); // Psych max health is 2.0
+		scoreTxt.text = 'Hits: $songHits | Misses: $songMisses | Health: $hp%' + (deaths > 0 ? ' | Deaths: $deaths' : '');
+	}
 }

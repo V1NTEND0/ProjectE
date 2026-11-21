@@ -127,8 +127,6 @@ class Note extends FlxSprite
 	public var offsetY:Float = 0;
 	public var offsetAngle:Float = 0;
 	public var multAlpha:Float = 1;
-	/** Extra alpha multiplier driven by gameplay mechanics (BNSYN transparency notes). */
-	public var effectAlpha:Float = 1;
 	public var multSpeed(default, set):Float = 1;
 
 	public var copyX:Bool = true;
@@ -537,7 +535,7 @@ class Note extends FlxSprite
 			angle = strumDirection - 90 + strumAngle + offsetAngle;
 
 		if(copyAlpha)
-			alpha = strumAlpha * multAlpha * effectAlpha;
+			alpha = strumAlpha * multAlpha;
 
 		if(copyX)
 			x = strumX + offsetX + Math.cos(angleDir) * distance;

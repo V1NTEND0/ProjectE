@@ -4,35 +4,48 @@ import flixel.text.FlxText.FlxTextBorderStyle;
 import objects.BNSYNNotes as N;
 
 /**
- * Runtime side of the BNSYN note types. One instance lives in PlayState (PlayState.bnsyn).
+ * Everything the mechanics need from whichever gameplay screen is running them.
+ * PlayState (real songs) and EditorPlayState (chart editor playtest) each provide one.
+ */
+typedef BNSYNHost = {
+	var notes:Void->FlxTypedGroup<Note>;
+	var playerStrums:Void->FlxTypedGroup<StrumNote>;
+	var strumsBlocked:Void->Array<Bool>;
+	var getSpeed:Void->Float;
+	var setSpeed:Float->Void;
+	var getHealth:Void->Float;
+	var setHealth:Float->Void;
+	var playbackRate:Void->Float;
+	var shake:Float->Float->Void;
+	/** Fade the lanes (receptors + notes) and the HUD together. 1 = normal, 0 = invisible. */
+	var setHudAlpha:Float->Void;
+	var addHud:FlxSprite->Void;
+}
+
+/**
+ * Runtime side of the BNSYN note types. One instance per gameplay screen.
  *
- * PlayState hooks into it at:
- *   - update()      -> timers, lane blocks, transparency, speed, drains, Ash countdown display
- *   - onNoteSpawn() -> keeps newly spawned notes in line with the current White/alpha state
- *   - onPlayerHit() -> starts each note type's effect (player hits only, never the opponent)
- *   - beatHit()     -> Ash Note drain
+ * Hooks:
+ *   - update()      every frame while the song runs
+ *   - onPlayerHit() when the player hits a note (opponent hits never trigger effects)
  *
- * All timers run on real seconds while the game is unpaused (PlayState.update does not tick while paused).
+ * Second-based timers use real time and stop while paused. Ash counts in song beats.
  */
 class BNSYNMechanics
 {
-	var game:PlayState;
-	var decBeat:Float = 0;
+	var host:BNSYNHost;
 
 	// Trap / Nightmare Trap: seconds left per lane. A lane is blocked while its timer is > 0,
 	// so overlapping blocks from either trap type extend each other instead of cancelling.
 	var laneBlock:Array<Float> = [];
 	var laneShownBlocked:Array<Bool> = [];
 
-	// Transparency (Black / Nightmare Black / White)
+	// Lanes + HUD transparency (Black / Nightmare Black)
 	var baseAlpha:Float = 1;
 	var blackStacks:Array<Float> = []; // seconds left per stack (infinite when permanent)
 	var phantomTime:Float = 0;
-	public var ordinaryAlpha(default, null):Float = 1;
-
-	// White Note
-	public var whiteActive(default, null):Bool = false;
-	var whiteUseTexture:Bool = false;
+	var appliedAlpha:Float = -1;
+	public var hudAlpha(default, null):Float = 1;
 
 	// Speed Note: seconds left per boost
 	var speedStacks:Array<Float> = [];
@@ -40,43 +53,40 @@ class BNSYNMechanics
 	// Inferno Note: seconds left per drain
 	var infernoDrains:Array<Float> = [];
 
-	// Ash Note: the beat each stack expires on (each stack counts down on its own)
-	var ashStacks:Array<Float> = [];
+	// Ash Note (Vs Radi acid style): one shared drain. Each hit adds a stack (stronger drain)
+	// and adds ASH_BEATS_PER_HIT beats to the remaining time. Everything clears when it runs out.
+	public var ashStacks(default, null):Int = 0;
+	var ashBeatsLeft:Float = 0;
 	var ashText:FlxText;
 	var ashLastText:String = null;
 
-	public function new(game:PlayState, chartNoteTypes:Array<String>)
+	public function new(host:BNSYNHost, chartNoteTypes:Array<String>)
 	{
-		this.game = game;
+		this.host = host;
 		var has = function(t:String) return chartNoteTypes != null && chartNoteTypes.contains(t);
 
 		if(has(N.NIGHTMARE_BLACK) && N.currentSong() == 'phantom-score')
 			baseAlpha = N.PHANTOM_BASE_ALPHA;
 		else if(has(N.BLACK))
 			baseAlpha = 1 - N.BLACK_START_TRANSPARENCY;
-		ordinaryAlpha = baseAlpha;
-
-		if(has(N.WHITE))
-			whiteUseTexture = !PlayState.isPixelStage && Paths.fileExists('images/${N.WHITE_TEXTURE}.png', IMAGE);
+		hudAlpha = baseAlpha;
+		if(baseAlpha != 1) applyHudAlpha();
 
 		if(has(N.ASH))
 		{
 			ashText = new FlxText(FlxG.width - 100, FlxG.height * 0.28, 90, '', 20);
-			ashText.setFormat(Paths.font('vcr.ttf'), 20, 0xFFFF8C40, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+			ashText.setFormat(Paths.font('vcr.ttf'), 20, N.ASH_TEXT_COLOR, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
 			ashText.borderSize = 1.5;
 			ashText.scrollFactor.set();
 			ashText.visible = false;
-			ashText.cameras = [game.camHUD];
-			game.uiGroup.add(ashText);
+			host.addHud(ashText);
 		}
 	}
 
 	// ------------------------------------------------------------------ hooks
 
-	public function update(elapsed:Float, curDecBeat:Float):Void
+	public function update(elapsed:Float):Void
 	{
-		decBeat = curDecBeat;
-
 		// Lane blocks
 		for (i in 0...laneBlock.length)
 			if(laneBlock[i] > 0) laneBlock[i] = Math.max(0, laneBlock[i] - elapsed);
@@ -101,7 +111,7 @@ class BNSYNMechanics
 			if(speedStacks[i] <= 0)
 			{
 				speedStacks.splice(i, 1);
-				game.songSpeed -= N.SPEED_BOOST;
+				host.setSpeed(host.getSpeed() - N.SPEED_BOOST);
 			}
 		}
 
@@ -110,24 +120,13 @@ class BNSYNMechanics
 		while(--i >= 0)
 		{
 			var dt:Float = Math.min(elapsed, infernoDrains[i]);
-			game.health -= (N.INFERNO_DRAIN / N.INFERNO_TIME) * dt;
+			host.setHealth(host.getHealth() - (N.INFERNO_DRAIN / N.INFERNO_TIME) * dt);
 			infernoDrains[i] -= dt;
 			if(infernoDrains[i] <= 0) infernoDrains.splice(i, 1);
 		}
 
-		// Transparency of ordinary notes
-		ordinaryAlpha = computeOrdinaryAlpha();
-		for (note in game.notes.members)
-			if(note != null && note.exists) applyAlpha(note);
-
-		updateAshText();
-	}
-
-	public function onNoteSpawn(note:Note):Void
-	{
-		if(note == null) return;
-		if(whiteActive) whiten(note);
-		applyAlpha(note);
+		updateAsh(elapsed);
+		applyHudAlpha();
 	}
 
 	public function onPlayerHit(note:Note):Void
@@ -145,17 +144,6 @@ class BNSYNMechanics
 				if(lane >= 0 && lane < N.NIGHTMARE_TRAP_ADJACENT.length)
 					blockLane(N.NIGHTMARE_TRAP_ADJACENT[lane], N.NIGHTMARE_TRAP_DURATION);
 
-			case 'White Note':
-				// Cancel invisibility, drop Black stacks (back to the baseline), reskin to white.
-				phantomTime = 0;
-				blackStacks = [];
-				if(!whiteActive)
-				{
-					whiteActive = true;
-					for (n in game.notes.members)
-						if(n != null && n.exists) whiten(n);
-				}
-
 			case 'Nightmare Black Note':
 				phantomTime = N.NIGHTMARE_BLACK_DURATION; // re-hitting resets the timer
 
@@ -163,45 +151,31 @@ class BNSYNMechanics
 				blackStacks.push(N.BLACK_STACK_DURATION > 0 ? N.BLACK_STACK_DURATION : Math.POSITIVE_INFINITY);
 
 			case 'Bass Note':
-				game.camGame.shake(N.BASS_SHAKE, N.BASS_SHAKE_TIME);
-				game.camHUD.shake(N.BASS_SHAKE * 0.6, N.BASS_SHAKE_TIME);
+				host.shake(N.BASS_SHAKE, N.BASS_SHAKE_TIME);
 
 			case 'Inferno Note':
-				if(N.infernoInstant()) game.health -= N.INFERNO_DRAIN;
+				if(N.infernoInstant()) host.setHealth(host.getHealth() - N.INFERNO_DRAIN);
 				else infernoDrains.push(N.INFERNO_TIME);
 
 			case 'Speed Note':
-				game.songSpeed += N.SPEED_BOOST;
+				host.setSpeed(host.getSpeed() + N.SPEED_BOOST);
 				speedStacks.push(N.SPEED_DURATION);
 
 			case 'Blackout Speed Note':
-				game.songSpeed += N.BLACKOUT_SPEED_BOOST;
+				host.setSpeed(host.getSpeed() + N.BLACKOUT_SPEED_BOOST);
 
 			case 'Ash Note':
-				ashStacks.push(decBeat + N.ASH_STACK_BEATS);
+				ashStacks++;
+				ashBeatsLeft += N.ASH_BEATS_PER_HIT;
 				updateAshText();
 
-			// 'Altered Inferno Note' needs nothing here: its boosted hitHealth is set up in BNSYNNotes.
+			// 'Altered Inferno Note': boosted hitHealth is set up in BNSYNNotes, nothing to do here.
+			// 'White Note': a normal note with a white look, nothing to do here.
 		}
 
-		// Apply lane blocks and transparency changes on the same frame as the hit
+		// Apply lane blocks and transparency on the same frame as the hit
 		syncLanes();
-		ordinaryAlpha = computeOrdinaryAlpha();
-	}
-
-	public function beatHit(beat:Int):Void
-	{
-		if(ashStacks.length == 0) return;
-
-		// Expire first so each stack drains exactly once per beat it is alive.
-		var i:Int = ashStacks.length;
-		while(--i >= 0)
-			if(ashStacks[i] <= beat) ashStacks.splice(i, 1);
-
-		if(ashStacks.length > 0)
-			game.health -= N.ASH_DRAIN_PER_STACK * ashStacks.length;
-
-		updateAshText();
+		applyHudAlpha();
 	}
 
 	// ------------------------------------------------------------------ lanes
@@ -215,6 +189,8 @@ class BNSYNMechanics
 
 	function syncLanes():Void
 	{
+		var blockedArr:Array<Bool> = host.strumsBlocked();
+		var strums:FlxTypedGroup<StrumNote> = host.playerStrums();
 		for (i in 0...laneBlock.length)
 		{
 			while(laneShownBlocked.length <= i) laneShownBlocked.push(false);
@@ -222,10 +198,13 @@ class BNSYNMechanics
 			if(blocked == laneShownBlocked[i]) continue;
 			laneShownBlocked[i] = blocked;
 
-			while(game.strumsBlocked.length <= i) game.strumsBlocked.push(false);
-			game.strumsBlocked[i] = blocked;
+			if(blockedArr != null)
+			{
+				while(blockedArr.length <= i) blockedArr.push(false);
+				blockedArr[i] = blocked;
+			}
 
-			var strum:StrumNote = game.playerStrums.members[i];
+			var strum:StrumNote = strums != null ? strums.members[i] : null;
 			if(strum != null)
 			{
 				strum.color = blocked ? N.BLOCKED_STRUM_TINT : FlxColor.WHITE;
@@ -238,71 +217,71 @@ class BNSYNMechanics
 		}
 	}
 
-	// ------------------------------------------------------------------ transparency
+	// ------------------------------------------------------------------ lanes + HUD transparency
 
-	function computeOrdinaryAlpha():Float
+	function computeHudAlpha():Float
 	{
 		if(phantomTime > 0) return 0;
 		if(blackStacks.length == 0) return baseAlpha;
 
 		// Each stack adds BLACK_STEP transparency, never past BLACK_CAP,
-		// and never makes notes MORE visible than the baseline.
+		// and never makes things MORE visible than the baseline.
 		var stacked:Float = baseAlpha - N.BLACK_STEP * blackStacks.length;
 		return Math.min(baseAlpha, Math.max(1 - N.BLACK_CAP, stacked));
 	}
 
-	inline function applyAlpha(note:Note):Void
-		note.effectAlpha = N.isOrdinary(note.noteType) ? ordinaryAlpha : 1;
-
-	// ------------------------------------------------------------------ white reskin
-
-	function whiten(note:Note):Void
+	function applyHudAlpha():Void
 	{
-		if(note.extraData.exists('bnsynWhite')) return;
-		if(!N.WHITE_RESKINS_SPECIAL_NOTES && !N.isOrdinary(note.noteType)) return;
-		note.extraData.set('bnsynWhite', true);
-
-		if(whiteUseTexture)
-		{
-			note.texture = N.WHITE_TEXTURE;
-		}
-		else if(note.rgbShader != null && note.rgbShader.enabled)
-		{
-			note.rgbShader.r = N.WHITE_FILL;
-			note.rgbShader.g = N.WHITE_HIGHLIGHT;
-			note.rgbShader.b = N.WHITE_OUTLINE;
-			note.noteSplashData.r = N.WHITE_FILL;
-			note.noteSplashData.g = N.WHITE_HIGHLIGHT;
-			note.noteSplashData.b = N.WHITE_OUTLINE;
-		}
+		hudAlpha = computeHudAlpha();
+		if(hudAlpha == appliedAlpha) return; // only touch it on change, so scripts can still use it
+		appliedAlpha = hudAlpha;
+		host.setHudAlpha(hudAlpha);
 	}
 
-	// ------------------------------------------------------------------ Ash display
+	// ------------------------------------------------------------------ Ash (acid)
+
+	function updateAsh(elapsed:Float):Void
+	{
+		if(ashStacks <= 0) return;
+
+		var crochet:Float = Conductor.crochet; // ms per beat
+		var beats:Float = crochet > 0 ? (elapsed * 1000 * host.playbackRate()) / crochet : 0;
+		beats = Math.min(beats, ashBeatsLeft);
+
+		var health:Float = host.getHealth();
+		var newHealth:Float = health - N.ASH_DRAIN_PER_STACK * ashStacks * beats;
+
+		// Not lethal unless stacks exceed the limit: stop at the floor (never heals you up to it).
+		if(ashStacks <= N.ASH_LETHAL_ABOVE_STACKS)
+			newHealth = Math.max(newHealth, Math.min(health, N.ASH_SAFE_FLOOR));
+
+		if(newHealth != health) host.setHealth(newHealth);
+
+		ashBeatsLeft -= beats;
+		if(ashBeatsLeft <= 0)
+		{
+			ashBeatsLeft = 0;
+			ashStacks = 0;
+		}
+		updateAshText();
+	}
 
 	function updateAshText():Void
 	{
 		if(ashText == null) return;
-		if(ashStacks.length == 0)
+		if(ashStacks <= 0)
 		{
 			ashText.visible = false;
 			ashLastText = null;
 			return;
 		}
 
-		// Header + one line per stack showing that stack's own remaining beats (soonest first).
-		var str:String = 'ASH\nx${ashStacks.length}';
-		var shown:Int = 0;
-		for (expiry in ashStacks)
-		{
-			if(shown >= 8) { str += '\n...'; break; }
-			str += '\n' + Std.int(Math.max(1, Math.ceil(expiry - decBeat)));
-			shown++;
-		}
-
+		var str:String = 'ASH\nx$ashStacks\n' + Std.int(Math.max(1, Math.ceil(ashBeatsLeft)));
 		if(str != ashLastText)
 		{
 			ashText.text = str;
 			ashLastText = str;
+			ashText.color = ashStacks > N.ASH_LETHAL_ABOVE_STACKS ? N.ASH_LETHAL_COLOR : N.ASH_TEXT_COLOR;
 		}
 		ashText.visible = true;
 	}
