@@ -7,6 +7,7 @@ import flixel.graphics.FlxGraphic;
 import flixel.text.FlxText.FlxTextBorderStyle;
 import states.editors.MasterEditorMenu;
 import options.OptionsState;
+import backend.WeekData;
 
 /**
  * Echoes main menu: a fixed column of boxed buttons on the left, over a full-screen image.

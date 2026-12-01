@@ -2469,6 +2469,9 @@ class PlayState extends MusicBeatState
 			if(Math.isNaN(percent)) percent = 0;
 			Highscore.saveScore(Song.loadedSongName, songScore, storyDifficulty, percent);
 			#end
+			// BNSYN: remember real clears (Stories page unlocks, e.g. Nightmare songs)
+			if(!cpuControlled && !practiceMode && !chartingMode)
+				SongClears.markCleared(SONG.song);
 			playbackRate = 1;
 
 			if (chartingMode)
