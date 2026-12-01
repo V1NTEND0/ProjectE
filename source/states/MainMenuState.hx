@@ -2,40 +2,58 @@ package states;
 
 import flixel.FlxObject;
 import flixel.effects.FlxFlicker;
-import lime.app.Application;
+import flixel.util.FlxSpriteUtil;
+import flixel.graphics.FlxGraphic;
+import flixel.text.FlxText.FlxTextBorderStyle;
 import states.editors.MasterEditorMenu;
 import options.OptionsState;
 
-enum MainMenuColumn {
-	LEFT;
-	CENTER;
-	RIGHT;
-}
-
+/**
+ * Echoes main menu: a fixed column of boxed buttons on the left, over a full-screen image.
+ *
+ * ART (all optional, put in mods/<your mod>/images/ or assets/shared/images/):
+ *   menuBG.png                      full-screen background (scaled to cover 1280x720)
+ *   mainmenu/echoes_<name>.png      a button as a still image, or
+ *   mainmenu/echoes_<name>.png+.xml an animated button with "<name> idle" and "<name> selected"
+ *                                   (and optionally "<name> locked") animations
+ *   <name> is story_mode, freeplay, stories, credits or options.
+ * Any button without art is drawn as a plain labelled box, so the menu always works.
+ *
+ * STORIES stays locked until every Story Mode week has been cleared at least once.
+ */
 class MainMenuState extends MusicBeatState
 {
 	public static var psychEngineVersion:String = '1.0.4'; // This is also used for Discord RPC
 	public static var curSelected:Int = 0;
-	public static var curColumn:MainMenuColumn = CENTER;
 	var allowMouse:Bool = true; //Turn this off to block mouse movement in menus
 
-	var menuItems:FlxTypedGroup<FlxSprite>;
-	var leftItem:FlxSprite;
-	var rightItem:FlxSprite;
-
-	//Centered/Text options
-	var optionShit:Array<String> = [
-		'story_mode',
-		'freeplay',
-		#if MODS_ALLOWED 'mods', #end
-		'credits'
+	// ---------------------------------------------------------------- layout (1280x720 screen)
+	static final OPTIONS:Array<String> = ['story_mode', 'freeplay', 'stories', 'credits', 'options'];
+	static final LABELS:Map<String, String> = [
+		'story_mode' => 'STORY MODE', 'freeplay' => 'FREEPLAY', 'stories' => 'STORIES',
+		'credits' => 'CREDITS', 'options' => 'OPTIONS'
 	];
+	static inline var COLUMN_X:Float = 70;        // left edge of the button column
+	static inline var COLUMN_TOP:Float = 30;      // top of the first button slot
+	static inline var COLUMN_BOTTOM:Float = 690;  // bottom of the last button slot
+	static inline var SELECTED_SCALE:Float = 1.15; // how much the selected button grows
+	static inline var SELECTED_SHIFT:Float = 40;   // how far the selected button slides right
+	// Fallback box (used when a button has no art)
+	static inline var BOX_W:Int = 460;
+	static inline var BOX_H:Int = 104;
+	static inline var BOX_FILL:FlxColor = 0xFF1A0A2E;
+	static inline var BOX_FILL_SELECTED:FlxColor = 0xFF4B0F8C;
+	static inline var BOX_EDGE:FlxColor = 0xFFAA00FF;
+	static inline var LOCKED_TINT:FlxColor = 0xFF5A5A5A;
 
-	var leftOption:String = #if ACHIEVEMENTS_ALLOWED 'achievements' #else null #end;
-	var rightOption:String = 'options';
-
-	var magenta:FlxSprite;
-	var camFollow:FlxObject;
+	var menuItems:FlxTypedGroup<FlxSprite>;
+	var hasArt:Array<Bool> = [];
+	var hasAnims:Array<Bool> = [];
+	var boxIdle:Array<FlxGraphic> = [];
+	var boxSelected:Array<FlxGraphic> = [];
+	var tweens:Array<FlxTween> = [];
+	var baseY:Array<Float> = [];
+	var storiesUnlocked:Bool = false;
 
 	static var showOutdatedWarning:Bool = true;
 	override function create()
@@ -48,61 +66,35 @@ class MainMenuState extends MusicBeatState
 		Mods.loadTopMod();
 
 		#if DISCORD_ALLOWED
-		// Updating Discord Rich Presence
 		DiscordClient.changePresence("In the Menus", null);
 		#end
 
 		persistentUpdate = persistentDraw = true;
+		storiesUnlocked = allWeeksCleared();
 
-		var yScroll:Float = 0.25;
-		var bg:FlxSprite = new FlxSprite(-80).loadGraphic(Paths.image('menuBG'));
+		var bg:FlxSprite = new FlxSprite().loadGraphic(Paths.image('menuBG'));
 		bg.antialiasing = ClientPrefs.data.antialiasing;
-		bg.scrollFactor.set(0, yScroll);
-		bg.setGraphicSize(Std.int(bg.width * 1.175));
+		var cover:Float = Math.max(FlxG.width / bg.width, FlxG.height / bg.height);
+		bg.setGraphicSize(Math.ceil(bg.width * cover), Math.ceil(bg.height * cover));
 		bg.updateHitbox();
 		bg.screenCenter();
+		bg.scrollFactor.set();
 		add(bg);
-
-		camFollow = new FlxObject(0, 0, 1, 1);
-		add(camFollow);
-
-		magenta = new FlxSprite(-80).loadGraphic(Paths.image('menuDesat'));
-		magenta.antialiasing = ClientPrefs.data.antialiasing;
-		magenta.scrollFactor.set(0, yScroll);
-		magenta.setGraphicSize(Std.int(magenta.width * 1.175));
-		magenta.updateHitbox();
-		magenta.screenCenter();
-		magenta.visible = false;
-		magenta.color = 0xFFfd719b;
-		add(magenta);
 
 		menuItems = new FlxTypedGroup<FlxSprite>();
 		add(menuItems);
 
-		for (num => option in optionShit)
+		var slot:Float = (COLUMN_BOTTOM - COLUMN_TOP) / OPTIONS.length;
+		for (i => option in OPTIONS)
 		{
-			var item:FlxSprite = createMenuItem(option, 0, (num * 140) + 90);
-			item.y += (4 - optionShit.length) * 70; // Offsets for when you have anything other than 4 items
-			item.screenCenter(X);
+			var item:FlxSprite = createMenuItem(i, option);
+			item.x = COLUMN_X;
+			item.y = COLUMN_TOP + slot * i + (slot - item.height) / 2;
+			baseY.push(item.y);
 		}
 
-		if (leftOption != null)
-			leftItem = createMenuItem(leftOption, 60, 490);
-		if (rightOption != null)
-		{
-			rightItem = createMenuItem(rightOption, FlxG.width - 60, 490);
-			rightItem.x -= rightItem.width;
-		}
-
-		var psychVer:FlxText = new FlxText(12, FlxG.height - 44, 0, "Psych Engine v" + psychEngineVersion, 12);
-		psychVer.scrollFactor.set();
-		psychVer.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
-		add(psychVer);
-		var fnfVer:FlxText = new FlxText(12, FlxG.height - 24, 0, "Friday Night Funkin' v" + Application.current.meta.get('version'), 12);
-		fnfVer.scrollFactor.set();
-		fnfVer.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
-		add(fnfVer);
-		changeItem();
+		curSelected = Std.int(FlxMath.bound(curSelected, 0, OPTIONS.length - 1));
+		changeItem(0, false);
 
 		#if ACHIEVEMENTS_ALLOWED
 		// Unlocks "Freaky on a Friday Night" achievement if it's a Friday and between 18:00 PM and 23:59 PM
@@ -122,101 +114,117 @@ class MainMenuState extends MusicBeatState
 			openSubState(new substates.OutdatedSubState());
 		}
 		#end
-
-		FlxG.camera.follow(camFollow, null, 0.15);
 	}
 
-	function createMenuItem(name:String, x:Float, y:Float):FlxSprite
+	/** True once every week shown in Story Mode has been cleared at least once. */
+	public static function allWeeksCleared():Bool
 	{
-		var menuItem:FlxSprite = new FlxSprite(x, y);
-		menuItem.frames = Paths.getSparrowAtlas('mainmenu/menu_$name');
-		menuItem.animation.addByPrefix('idle', '$name idle', 24, true);
-		menuItem.animation.addByPrefix('selected', '$name selected', 24, true);
-		menuItem.animation.play('idle');
-		menuItem.updateHitbox();
-		
-		menuItem.antialiasing = ClientPrefs.data.antialiasing;
-		menuItem.scrollFactor.set();
-		menuItems.add(menuItem);
-		return menuItem;
+		WeekData.reloadWeekFiles(true);
+		if(WeekData.weeksList.length < 1) return false;
+		for (week in WeekData.weeksList)
+			if(!StoryMenuState.weekCompleted.exists(week) || !StoryMenuState.weekCompleted.get(week))
+				return false;
+		return true;
+	}
+
+	function isLocked(i:Int):Bool
+		return OPTIONS[i] == 'stories' && !storiesUnlocked;
+
+	function createMenuItem(i:Int, name:String):FlxSprite
+	{
+		var item:FlxSprite = new FlxSprite();
+		var key:String = 'mainmenu/echoes_$name';
+		var animated:Bool = Paths.fileExists('images/$key.xml', TEXT);
+		var still:Bool = !animated && Paths.fileExists('images/$key.png', IMAGE);
+
+		if(animated)
+		{
+			item.frames = Paths.getSparrowAtlas(key);
+			item.animation.addByPrefix('idle', '$name idle', 24, true);
+			item.animation.addByPrefix('selected', '$name selected', 24, true);
+			item.animation.addByPrefix('locked', '$name locked', 24, true);
+			item.animation.play('idle');
+		}
+		else if(still)
+		{
+			item.loadGraphic(Paths.image(key));
+		}
+		else
+		{
+			boxIdle[i] = makeBox(name, false, isLocked(i));
+			boxSelected[i] = makeBox(name, true, isLocked(i));
+			item.loadGraphic(boxIdle[i]);
+		}
+		hasArt[i] = animated || still;
+		hasAnims[i] = animated;
+
+		if(hasArt[i] && isLocked(i) && !(animated && item.animation.exists('locked')))
+			item.color = LOCKED_TINT;
+
+		item.updateHitbox();
+		item.antialiasing = ClientPrefs.data.antialiasing;
+		item.scrollFactor.set();
+		menuItems.add(item);
+		return item;
+	}
+
+	/** Plain labelled box used for any button that has no art yet. */
+	function makeBox(name:String, selected:Bool, locked:Bool):FlxGraphic
+	{
+		var box:FlxSprite = new FlxSprite().makeGraphic(BOX_W, BOX_H, FlxColor.TRANSPARENT, true);
+		var fill:FlxColor = selected ? BOX_FILL_SELECTED : BOX_FILL;
+		if(locked) fill = 0xFF202020;
+		FlxSpriteUtil.drawRect(box, 0, 0, BOX_W, BOX_H, fill, {thickness: 6, color: locked ? LOCKED_TINT : BOX_EDGE});
+
+		var label:FlxText = new FlxText(0, 0, BOX_W, LABELS.get(name), 48);
+		label.setFormat(Paths.font('vcr.ttf'), 48, locked ? 0xFF8A8A8A : FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		label.borderSize = 3;
+		box.stamp(label, 0, Std.int((BOX_H - label.height) / 2) - (locked ? 10 : 0));
+
+		if(locked)
+		{
+			var hint:FlxText = new FlxText(0, 0, BOX_W, 'Clear every week to unlock', 18);
+			hint.setFormat(Paths.font('vcr.ttf'), 18, 0xFFBBBBBB, CENTER);
+			box.stamp(hint, 0, BOX_H - 30);
+			label.destroy();
+			hint.destroy();
+		}
+		else label.destroy();
+
+		var graphic:FlxGraphic = FlxGraphic.fromBitmapData(box.pixels.clone(), false, null, false);
+		graphic.persist = true;
+		box.destroy();
+		return graphic;
 	}
 
 	var selectedSomethin:Bool = false;
-
 	var timeNotMoving:Float = 0;
 	override function update(elapsed:Float)
 	{
-		if (FlxG.sound.music.volume < 0.8)
+		if (FlxG.sound.music != null && FlxG.sound.music.volume < 0.8)
 			FlxG.sound.music.volume = Math.min(FlxG.sound.music.volume + 0.5 * elapsed, 0.8);
 
 		if (!selectedSomethin)
 		{
-			if (controls.UI_UP_P)
-				changeItem(-1);
+			if (controls.UI_UP_P) changeItem(-1);
+			if (controls.UI_DOWN_P) changeItem(1);
 
-			if (controls.UI_DOWN_P)
-				changeItem(1);
-
-			var allowMouse:Bool = allowMouse;
-			if (allowMouse && ((FlxG.mouse.deltaScreenX != 0 && FlxG.mouse.deltaScreenY != 0) || FlxG.mouse.justPressed)) //FlxG.mouse.deltaScreenX/Y checks is more accurate than FlxG.mouse.justMoved
+			var mouseOnItem:Bool = false;
+			if (allowMouse && ((FlxG.mouse.deltaScreenX != 0 || FlxG.mouse.deltaScreenY != 0) || FlxG.mouse.justPressed))
 			{
-				allowMouse = false;
 				FlxG.mouse.visible = true;
 				timeNotMoving = 0;
-
-				var selectedItem:FlxSprite;
-				switch(curColumn)
+				for (i in 0...menuItems.members.length)
 				{
-					case CENTER:
-						selectedItem = menuItems.members[curSelected];
-					case LEFT:
-						selectedItem = leftItem;
-					case RIGHT:
-						selectedItem = rightItem;
-				}
-
-				if(leftItem != null && FlxG.mouse.overlaps(leftItem))
-				{
-					allowMouse = true;
-					if(selectedItem != leftItem)
+					if(FlxG.mouse.overlaps(menuItems.members[i]))
 					{
-						curColumn = LEFT;
-						changeItem();
-					}
-				}
-				else if(rightItem != null && FlxG.mouse.overlaps(rightItem))
-				{
-					allowMouse = true;
-					if(selectedItem != rightItem)
-					{
-						curColumn = RIGHT;
-						changeItem();
-					}
-				}
-				else
-				{
-					var dist:Float = -1;
-					var distItem:Int = -1;
-					for (i in 0...optionShit.length)
-					{
-						var memb:FlxSprite = menuItems.members[i];
-						if(FlxG.mouse.overlaps(memb))
+						mouseOnItem = true;
+						if(i != curSelected)
 						{
-							var distance:Float = Math.sqrt(Math.pow(memb.getGraphicMidpoint().x - FlxG.mouse.screenX, 2) + Math.pow(memb.getGraphicMidpoint().y - FlxG.mouse.screenY, 2));
-							if (dist < 0 || distance < dist)
-							{
-								dist = distance;
-								distItem = i;
-								allowMouse = true;
-							}
+							curSelected = i;
+							changeItem();
 						}
-					}
-
-					if(distItem != -1 && selectedItem != menuItems.members[distItem])
-					{
-						curColumn = CENTER;
-						curSelected = distItem;
-						changeItem();
+						break;
 					}
 				}
 			}
@@ -224,35 +232,6 @@ class MainMenuState extends MusicBeatState
 			{
 				timeNotMoving += elapsed;
 				if(timeNotMoving > 2) FlxG.mouse.visible = false;
-			}
-
-			switch(curColumn)
-			{
-				case CENTER:
-					if(controls.UI_LEFT_P && leftOption != null)
-					{
-						curColumn = LEFT;
-						changeItem();
-					}
-					else if(controls.UI_RIGHT_P && rightOption != null)
-					{
-						curColumn = RIGHT;
-						changeItem();
-					}
-
-				case LEFT:
-					if(controls.UI_RIGHT_P)
-					{
-						curColumn = CENTER;
-						changeItem();
-					}
-
-				case RIGHT:
-					if(controls.UI_LEFT_P)
-					{
-						curColumn = CENTER;
-						changeItem();
-					}
 			}
 
 			if (controls.BACK)
@@ -263,81 +242,9 @@ class MainMenuState extends MusicBeatState
 				MusicBeatState.switchState(new TitleState());
 			}
 
-			if (controls.ACCEPT || (FlxG.mouse.justPressed && allowMouse))
-			{
-				FlxG.sound.play(Paths.sound('confirmMenu'));
-				selectedSomethin = true;
-				FlxG.mouse.visible = false;
+			if (controls.ACCEPT || (FlxG.mouse.justPressed && mouseOnItem))
+				selectOption();
 
-				if (ClientPrefs.data.flashing)
-					FlxFlicker.flicker(magenta, 1.1, 0.15, false);
-
-				var item:FlxSprite;
-				var option:String;
-				switch(curColumn)
-				{
-					case CENTER:
-						option = optionShit[curSelected];
-						item = menuItems.members[curSelected];
-
-					case LEFT:
-						option = leftOption;
-						item = leftItem;
-
-					case RIGHT:
-						option = rightOption;
-						item = rightItem;
-				}
-
-				FlxFlicker.flicker(item, 1, 0.06, false, false, function(flick:FlxFlicker)
-				{
-					switch (option)
-					{
-						case 'story_mode':
-							MusicBeatState.switchState(new StoryMenuState());
-						case 'freeplay':
-							MusicBeatState.switchState(new FreeplayState());
-
-						#if MODS_ALLOWED
-						case 'mods':
-							MusicBeatState.switchState(new ModsMenuState());
-						#end
-
-						#if ACHIEVEMENTS_ALLOWED
-						case 'achievements':
-							MusicBeatState.switchState(new AchievementsMenuState());
-						#end
-
-						case 'credits':
-							MusicBeatState.switchState(new CreditsState());
-						case 'options':
-							MusicBeatState.switchState(new OptionsState());
-							OptionsState.onPlayState = false;
-							if (PlayState.SONG != null)
-							{
-								PlayState.SONG.arrowSkin = null;
-								PlayState.SONG.splashSkin = null;
-								PlayState.stageUI = 'normal';
-							}
-						case 'donate':
-							CoolUtil.browserLoad('https://ninja-muffin24.itch.io/funkin');
-							selectedSomethin = false;
-							item.visible = true;
-						default:
-							trace('Menu Item ${option} doesn\'t do anything');
-							selectedSomethin = false;
-							item.visible = true;
-					}
-				});
-				
-				for (memb in menuItems)
-				{
-					if(memb == item)
-						continue;
-
-					FlxTween.tween(memb, {alpha: 0}, 0.4, {ease: FlxEase.quadOut});
-				}
-			}
 			#if desktop
 			if (controls.justPressed('debug_1'))
 			{
@@ -351,30 +258,88 @@ class MainMenuState extends MusicBeatState
 		super.update(elapsed);
 	}
 
-	function changeItem(change:Int = 0)
+	function selectOption()
 	{
-		if(change != 0) curColumn = CENTER;
-		curSelected = FlxMath.wrap(curSelected + change, 0, optionShit.length - 1);
-		FlxG.sound.play(Paths.sound('scrollMenu'));
+		var item:FlxSprite = menuItems.members[curSelected];
+		var option:String = OPTIONS[curSelected];
 
-		for (item in menuItems)
+		if(isLocked(curSelected))
 		{
-			item.animation.play('idle');
-			item.centerOffsets();
+			// Locked: refuse with a little shake.
+			FlxG.sound.play(Paths.sound('cancelMenu'));
+			if(tweens[curSelected] != null) tweens[curSelected].cancel();
+			item.x = COLUMN_X + SELECTED_SHIFT + 18;
+			tweens[curSelected] = FlxTween.tween(item, {x: COLUMN_X + SELECTED_SHIFT}, 0.35, {ease: FlxEase.elasticOut});
+			return;
 		}
 
-		var selectedItem:FlxSprite;
-		switch(curColumn)
+		FlxG.sound.play(Paths.sound('confirmMenu'));
+		selectedSomethin = true;
+		FlxG.mouse.visible = false;
+
+		for (memb in menuItems)
+			if(memb != item)
+				FlxTween.tween(memb, {alpha: 0}, 0.4, {ease: FlxEase.quadOut});
+
+		FlxFlicker.flicker(item, 1, 0.06, false, false, function(flick:FlxFlicker)
 		{
-			case CENTER:
-				selectedItem = menuItems.members[curSelected];
-			case LEFT:
-				selectedItem = leftItem;
-			case RIGHT:
-				selectedItem = rightItem;
+			switch (option)
+			{
+				case 'story_mode':
+					MusicBeatState.switchState(new StoryMenuState());
+				case 'freeplay':
+					MusicBeatState.switchState(new FreeplayState());
+				case 'stories':
+					MusicBeatState.switchState(new StoriesState());
+				case 'credits':
+					MusicBeatState.switchState(new CreditsState());
+				case 'options':
+					MusicBeatState.switchState(new OptionsState());
+					OptionsState.onPlayState = false;
+					if (PlayState.SONG != null)
+					{
+						PlayState.SONG.arrowSkin = null;
+						PlayState.SONG.splashSkin = null;
+						PlayState.stageUI = 'normal';
+					}
+				default:
+					selectedSomethin = false;
+					item.visible = true;
+			}
+		});
+	}
+
+	function changeItem(change:Int = 0, playSound:Bool = true)
+	{
+		curSelected = FlxMath.wrap(curSelected + change, 0, OPTIONS.length - 1);
+		if(playSound) FlxG.sound.play(Paths.sound('scrollMenu'));
+
+		for (i => item in menuItems.members)
+		{
+			var selected:Bool = (i == curSelected);
+
+			if(hasAnims[i])
+			{
+				var anim:String = (isLocked(i) && item.animation.exists('locked')) ? 'locked' : (selected ? 'selected' : 'idle');
+				item.animation.play(anim);
+			}
+			else if(!hasArt[i])
+			{
+				item.loadGraphic(selected ? boxSelected[i] : boxIdle[i]);
+			}
+
+			// Grow + slide out from the left edge for the selected one, back for the rest.
+			var s:Float = selected ? SELECTED_SCALE : 1;
+			if(tweens[i] != null) tweens[i].cancel();
+			item.origin.set(0, item.frameHeight / 2);
+			tweens[i] = FlxTween.tween(item, {"scale.x": s, "scale.y": s, x: COLUMN_X + (selected ? SELECTED_SHIFT : 0)}, 0.18, {ease: FlxEase.quadOut});
 		}
-		selectedItem.animation.play('selected');
-		selectedItem.centerOffsets();
-		camFollow.y = selectedItem.getGraphicMidpoint().y;
+	}
+
+	override function destroy()
+	{
+		for (g in boxIdle) if(g != null) { g.persist = false; g.destroy(); }
+		for (g in boxSelected) if(g != null) { g.persist = false; g.destroy(); }
+		super.destroy();
 	}
 }

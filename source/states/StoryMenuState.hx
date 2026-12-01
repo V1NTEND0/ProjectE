@@ -449,7 +449,9 @@ class StoryMenuState extends MusicBeatState
 		} else {
 			bgSprite.loadGraphic(Paths.image('menubackgrounds/menu_' + assetName));
 		}
-		PlayState.storyWeek = curWeek;
+		// BNSYN fix: storyWeek indexes WeekData.weeksList (which can include hidden weeks), not the shown list.
+		PlayState.storyWeek = WeekData.weeksList.indexOf(leWeek.fileName);
+		if(PlayState.storyWeek < 0) PlayState.storyWeek = curWeek;
 
 		Difficulty.loadFromWeek();
 		difficultySelectors.visible = unlocked;
