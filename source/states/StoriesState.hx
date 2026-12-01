@@ -15,7 +15,7 @@ typedef StoryEntry = {
 typedef StorySection = {
 	var title:String;
 	var entries:Array<StoryEntry>;
-	@:optional var lockedTitle:String; // shown instead of the title while locked (default "???")
+	@:optional var lockedTitle:String; // unused: a locked section is drawn as a lock icon
 	@:optional var lockedHint:String;  // shown while locked
 }
 
@@ -44,7 +44,7 @@ private typedef Row = {
  *   ]
  * }
  *
- * A section shows as "???" until at least one of its entries is unlocked; after that, each
+ * A section shows as a lock icon until at least one of its entries is unlocked; after that, each
  * entry stays "???" until its own unlockWeek / unlockSong is cleared.
  * Up/Down pick an entry, Left/Right or the mouse wheel scroll its text, Back returns.
  */
@@ -69,6 +69,7 @@ class StoriesState extends MusicBeatState
 	var sections:Array<StorySection> = [];
 	var rows:Array<Row> = [];
 	var labels:Array<FlxText> = [];
+	var locks:Map<Int, FlxSprite> = new Map();
 	var picture:FlxSprite;
 	var body:FlxText;
 	var textTop:Float = 0;
@@ -116,6 +117,26 @@ class StoriesState extends MusicBeatState
 			t.ID = i;
 			labels.push(t);
 			add(t);
+
+			// A locked section is shown as a lock icon instead of text.
+			if(row.section != null)
+			{
+				t.text = '';
+				var lock:FlxSprite = new FlxSprite(LIST_X);
+				if(Paths.fileExists('images/stories/lock.png', IMAGE))
+					lock.loadGraphic(Paths.image('stories/lock'));
+				else
+				{
+					lock.frames = Paths.getSparrowAtlas('campaign_menu_UI_assets');
+					lock.animation.addByPrefix('lock', 'lock');
+					lock.animation.play('lock');
+				}
+				lock.setGraphicSize(0, Std.int(ROW_H - 6));
+				lock.updateHitbox();
+				lock.antialiasing = ClientPrefs.data.antialiasing;
+				locks.set(i, lock);
+				add(lock);
+			}
 		}
 
 		var header:FlxText = new FlxText(LIST_X, 28, 0, 'STORIES', 48);
@@ -251,6 +272,16 @@ class StoriesState extends MusicBeatState
 				t.alpha = on ? 1 : 0.65;
 			}
 			t.x = LIST_X + (on ? 16 : 0);
+
+			var lock:FlxSprite = locks.get(i);
+			if(lock != null)
+			{
+				lock.x = t.x;
+				lock.y = t.y;
+				lock.visible = t.visible;
+				lock.alpha = on ? 1 : 0.65;
+				lock.color = on ? ACCENT : FlxColor.WHITE;
+			}
 		}
 
 		showRow(rows[curSelected]);
@@ -263,7 +294,7 @@ class StoriesState extends MusicBeatState
 
 		if(r.section != null)
 		{
-			body.text = '???\n\n' + (r.section.lockedHint != null ? r.section.lockedHint : 'Something is still hidden here. Keep playing.');
+			body.text = 'LOCKED\n\n' + (r.section.lockedHint != null ? r.section.lockedHint : 'Something is still hidden here. Keep playing.');
 		}
 		else
 		{
@@ -323,7 +354,8 @@ class StoriesState extends MusicBeatState
 
 				if(FlxG.mouse.justPressed)
 					for (t in labels)
-						if(t.visible && rows[t.ID].selectable && FlxG.mouse.overlaps(t) && t.ID != curSelected)
+						if(t.visible && rows[t.ID].selectable && t.ID != curSelected
+							&& (FlxG.mouse.overlaps(t) || (locks.exists(t.ID) && FlxG.mouse.overlaps(locks.get(t.ID)))))
 						{
 							curSelected = t.ID;
 							select(0);
