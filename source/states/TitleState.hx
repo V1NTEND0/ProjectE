@@ -526,21 +526,19 @@ class TitleState extends MusicBeatState
 					//FlxG.sound.music.stop();
 					FlxG.sound.playMusic(Paths.music('freakyMenu'), 0);
 					FlxG.sound.music.fadeIn(4, 0, 0.7);
+				// BNSYN: blocks 1, 2 and 4 come from data/titleIntro.txt (see introBlock()).
 				case 2:
-					createCoolText(['Psych Engine by'], 40);
+					createCoolText(introBlock(0).slice(0, 1), 40);
 				case 4:
-					addMoreText('Shadow Mario', 40);
-					addMoreText('Riveren', 40);
+					for (line in introBlock(0).slice(1)) addMoreText(line, 40);
 				case 5:
 					deleteCoolText();
 				case 6:
-					createCoolText(['Not associated', 'with'], -40);
+					createCoolText(introBlock(1).slice(0, 1), -40);
 				case 8:
-					addMoreText('newgrounds', -40);
-					ngSpr.visible = true;
+					for (line in introBlock(1).slice(1)) addMoreText(line, -40);
 				case 9:
 					deleteCoolText();
-					ngSpr.visible = false;
 				case 10:
 					createCoolText([curWacky[0]]);
 				case 12:
@@ -548,16 +546,55 @@ class TitleState extends MusicBeatState
 				case 13:
 					deleteCoolText();
 				case 14:
-					addMoreText('Friday');
+					if(introBlock(2).length > 0) addMoreText(introBlock(2)[0]);
 				case 15:
-					addMoreText('Night');
+					if(introBlock(2).length > 1) addMoreText(introBlock(2)[1]);
 				case 16:
-					addMoreText('Funkin'); // credTextShit.text += '\nFunkin';
+					for (line in introBlock(2).slice(2)) addMoreText(line);
 
 				case 17:
 					skipIntro();
 			}
 		}
+	}
+
+	/**
+	 * BNSYN: the boot text. data/titleIntro.txt (mod folder or assets/shared) holds three blocks
+	 * separated by a blank line: block 1 opens the intro, block 2 follows it, then the random
+	 * line from data/introText.txt, then block 3 (one line per beat) leads into the title.
+	 * Lines starting with # are ignored; a missing block uses the default below.
+	 */
+	static final DEFAULT_INTRO:Array<Array<String>> = [
+		['Built from', 'FNF', 'Psych Engine'],
+		['Many thanks', 'to Shadow Mario'],
+		['FNF', 'Echoes Of', 'The Abyss']
+	];
+	var _introBlocks:Array<Array<String>> = null;
+	function introBlock(i:Int):Array<String>
+	{
+		if(_introBlocks == null)
+		{
+			_introBlocks = DEFAULT_INTRO;
+			var raw:String = Paths.getTextFromFile('data/titleIntro.txt');
+			if(raw != null)
+			{
+				var blocks:Array<Array<String>> = [[]];
+				for (line in raw.replace('\r', '').split('\n'))
+				{
+					var t:String = line.trim();
+					if(t.startsWith('#')) continue;
+					if(t.length == 0) { if(blocks[blocks.length - 1].length > 0) blocks.push([]); continue; }
+					blocks[blocks.length - 1].push(t);
+				}
+				if(blocks[blocks.length - 1].length == 0) blocks.pop();
+				if(blocks.length > 0)
+				{
+					_introBlocks = [];
+					for (b in 0...3) _introBlocks.push(b < blocks.length ? blocks[b] : DEFAULT_INTRO[b]);
+				}
+			}
+		}
+		return (i >= 0 && i < _introBlocks.length) ? _introBlocks[i] : [];
 	}
 
 	var skippedIntro:Bool = false;
