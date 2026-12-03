@@ -36,6 +36,7 @@ class FreeplaySectionState extends MusicBeatState
 	var popupTimer:Float = 0;
 
 	var selectedSomething:Bool = false;
+	var prerelease:Bool = false;
 
 	override function create()
 	{
@@ -142,6 +143,15 @@ class FreeplaySectionState extends MusicBeatState
 		tip.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
 		add(tip);
 
+		// PRE-RELEASE TESTING: only active while mods/Echoes/data/prerelease.txt exists
+		prerelease = Paths.fileExists('data/prerelease.txt', TEXT);
+		if(prerelease)
+		{
+			var dev:FlxText = new FlxText(0, FlxG.height - 54, FlxG.width, 'PRERELEASE: U = unlock all  -  L = lock all', 16);
+			dev.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.YELLOW, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+			add(dev);
+		}
+
 		if(curSelected >= panels.length) curSelected = 0;
 		changeSelection(0, false);
 		snapPanels();
@@ -162,6 +172,14 @@ class FreeplaySectionState extends MusicBeatState
 				popupBG.visible = popupText.visible = false;
 			}
 			super.update(elapsed);
+			return;
+		}
+
+		if(prerelease && !selectedSomething && (FlxG.keys.justPressed.U || FlxG.keys.justPressed.L))
+		{
+			FreeplayUnlocks.debugSetAll(FlxG.keys.justPressed.U);
+			FlxG.sound.play(Paths.sound('confirmMenu'));
+			FlxG.resetState(); // reload the panels with the new progress
 			return;
 		}
 

@@ -175,6 +175,40 @@ class FreeplayUnlocks
 		return result;
 	}
 
+	/**
+	 * PRE-RELEASE TESTING: unlock (or lock) every Freeplay section and song.
+	 * Marks every story week as beaten and beaten on Master, and every Bonus song as cleared.
+	 * Locking can't un-clear Bonus songs (SongClears has no remove), but Story/Nightmare relock.
+	 */
+	public static function debugSetAll(unlock:Bool)
+	{
+		load();
+		for (name => week in WeekData.weeksLoaded)
+		{
+			var cat:String = getCategory(week);
+			if(cat == 'story')
+			{
+				if(unlock)
+				{
+					StoryMenuState.weekCompleted.set(name, true);
+					weeksBeatenTop.set(name, true);
+				}
+				else
+				{
+					StoryMenuState.weekCompleted.remove(name);
+					weeksBeatenTop.remove(name);
+				}
+			}
+			else if(cat == 'bonus' && unlock)
+			{
+				for (song in week.songs) SongClears.markCleared(song[0]);
+			}
+		}
+		if(!unlock) nightmareSeen.clear(); // so the NEW popup shows again
+		FlxG.save.data.weekCompleted = StoryMenuState.weekCompleted;
+		save();
+	}
+
 	public static function markNightmareSeen(names:Array<String>)
 	{
 		if(names == null || names.length < 1) return;
