@@ -3,6 +3,7 @@ package states;
 import backend.WeekData;
 import backend.Highscore;
 import backend.Song;
+import backend.FreeplayUnlocks;
 
 import objects.HealthIcon;
 import objects.MusicPlayer;
@@ -20,6 +21,11 @@ import haxe.Json;
 class FreeplayState extends MusicBeatState
 {
 	var songs:Array<SongMetadata> = [];
+
+	// Echoes: which section is open ("story", "bonus" or "nightmare"), picked in FreeplaySectionState
+	public static var curSection:String = 'story';
+	public static function resetSelection() curSelected = 0;
+	var sectionText:FlxText;
 
 	var selector:FlxText;
 	private static var curSelected:Int = 0;
@@ -78,9 +84,12 @@ class FreeplayState extends MusicBeatState
 
 		for (i in 0...WeekData.weeksList.length)
 		{
-			if(weekIsLocked(WeekData.weeksList[i])) continue;
-
 			var leWeek:WeekData = WeekData.weeksLoaded.get(WeekData.weeksList[i]);
+
+			// Echoes: only this section's weeks; locked ones show as "???" unless hiddenUntilUnlocked
+			if(FreeplayUnlocks.getCategory(leWeek) != curSection) continue;
+			var locked:Bool = !FreeplayUnlocks.isWeekUnlocked(leWeek, WeekData.weeksList[i]);
+			if(locked && leWeek.hiddenUntilUnlocked) continue;
 			var leSongs:Array<String> = [];
 			var leChars:Array<String> = [];
 
@@ -98,10 +107,18 @@ class FreeplayState extends MusicBeatState
 				{
 					colors = [146, 113, 253];
 				}
-				addSong(song[0], i, song[1], FlxColor.fromRGB(colors[0], colors[1], colors[2]));
+				addSong(song[0], i, song[1], FlxColor.fromRGB(colors[0], colors[1], colors[2]), locked);
 			}
 		}
 		Mods.loadTopMod();
+
+		// Echoes: nothing to show in this section, go back to the section select
+		if(songs.length < 1)
+		{
+			persistentUpdate = false;
+			MusicBeatState.switchState(new FreeplaySectionState());
+			return;
+		}
 
 		bg = new FlxSprite().loadGraphic(Paths.image('menuDesat'));
 		bg.antialiasing = ClientPrefs.data.antialiasing;
@@ -113,7 +130,7 @@ class FreeplayState extends MusicBeatState
 
 		for (i in 0...songs.length)
 		{
-			var songText:Alphabet = new Alphabet(90, 320, songs[i].songName, true);
+			var songText:Alphabet = new Alphabet(90, 320, songs[i].locked ? '???' : songs[i].songName, true);
 			songText.targetY = i;
 			grpSongs.add(songText);
 
@@ -123,6 +140,7 @@ class FreeplayState extends MusicBeatState
 			Mods.currentModDirectory = songs[i].folder;
 			var icon:HealthIcon = new HealthIcon(songs[i].songCharacter);
 			icon.sprTracker = songText;
+			if(songs[i].locked) icon.color = FlxColor.BLACK; // silhouette for locked songs
 
 			
 			// too laggy with a lot of songs, so i had to recode the logic for it
@@ -151,6 +169,12 @@ class FreeplayState extends MusicBeatState
 		add(diffText);
 
 		add(scoreText);
+
+		var sectionNames:Map<String, String> = ['story' => 'STORY', 'bonus' => 'BONUS', 'nightmare' => 'NIGHTMARE'];
+		sectionText = new FlxText(12, 8, 0, sectionNames.get(curSection), 40);
+		sectionText.setFormat(Paths.font("vcr.ttf"), 40, curSection == 'nightmare' ? FlxColor.RED : FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		sectionText.borderSize = 2;
+		add(sectionText);
 
 
 		missingTextBG = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, FlxColor.BLACK);
@@ -198,9 +222,11 @@ class FreeplayState extends MusicBeatState
 		super.closeSubState();
 	}
 
-	public function addSong(songName:String, weekNum:Int, songCharacter:String, color:Int)
+	public function addSong(songName:String, weekNum:Int, songCharacter:String, color:Int, ?locked:Bool = false)
 	{
-		songs.push(new SongMetadata(songName, weekNum, songCharacter, color));
+		var meta:SongMetadata = new SongMetadata(songName, weekNum, songCharacter, color);
+		meta.locked = locked;
+		songs.push(meta);
 	}
 
 	function weekIsLocked(name:String):Bool
@@ -217,7 +243,7 @@ class FreeplayState extends MusicBeatState
 	var stopMusicPlay:Bool = false;
 	override function update(elapsed:Float)
 	{
-		if(WeekData.weeksList.length < 1)
+		if(WeekData.weeksList.length < 1 || songs.length < 1)
 			return;
 
 		if (FlxG.sound.music.volume < 0.7)
@@ -319,7 +345,7 @@ class FreeplayState extends MusicBeatState
 			{
 				persistentUpdate = false;
 				FlxG.sound.play(Paths.sound('cancelMenu'));
-				MusicBeatState.switchState(new MainMenuState());
+				MusicBeatState.switchState(new FreeplaySectionState());
 			}
 		}
 
@@ -327,6 +353,12 @@ class FreeplayState extends MusicBeatState
 		{
 			persistentUpdate = false;
 			openSubState(new GameplayChangersSubstate());
+		}
+		else if(songs[curSelected].locked && (FlxG.keys.justPressed.SPACE || controls.ACCEPT || controls.RESET))
+		{
+			// Echoes: locked song
+			FlxG.sound.play(Paths.sound('cancelMenu'));
+			FlxG.camera.shake(0.005, 0.2);
 		}
 		else if(FlxG.keys.justPressed.SPACE)
 		{
@@ -615,6 +647,7 @@ class SongMetadata
 	public var color:Int = -7179779;
 	public var folder:String = "";
 	public var lastDifficulty:String = null;
+	public var locked:Bool = false; // Echoes
 
 	public function new(song:String, week:Int, songCharacter:String, color:Int)
 	{

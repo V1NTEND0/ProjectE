@@ -18,6 +18,8 @@ typedef WeekFile =
 	var hideStoryMode:Bool;
 	var hideFreeplay:Bool;
 	var difficulties:String;
+	@:optional var category:String; // Echoes: "story", "bonus" or "nightmare"
+	@:optional var linkedWeek:String; // Echoes: story week (file name) that unlocks this week
 }
 
 class WeekData {
@@ -37,6 +39,8 @@ class WeekData {
 	public var hideStoryMode:Bool;
 	public var hideFreeplay:Bool;
 	public var difficulties:String;
+	public var category:String = 'story'; // Echoes: "story", "bonus" or "nightmare"
+	public var linkedWeek:String = ''; // Echoes: story week (file name) that unlocks this week
 
 	public var fileName:String;
 
@@ -56,7 +60,9 @@ class WeekData {
 			hiddenUntilUnlocked: false,
 			hideStoryMode: false,
 			hideFreeplay: false,
-			difficulties: ''
+			difficulties: '',
+			category: 'story',
+			linkedWeek: ''
 		};
 		return weekFile;
 	}
