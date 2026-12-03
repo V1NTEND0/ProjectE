@@ -183,8 +183,8 @@ class FreeplaySectionState extends MusicBeatState
 					selectedSomething = true;
 					FlxG.sound.play(Paths.sound('confirmMenu'));
 					var newSection:String = FreeplayUnlocks.SECTIONS[curSelected];
-					if(FreeplayState.curSection != newSection) FreeplayState.resetSelection();
-					FreeplayState.curSection = newSection;
+					if(FreeplayState.curCategory != newSection) FreeplayState.resetSelection();
+					FreeplayState.curCategory = newSection;
 					new FlxTimer().start(0.4, function(_) MusicBeatState.switchState(new FreeplayState()));
 				}
 				else

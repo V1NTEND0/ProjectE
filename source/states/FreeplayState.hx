@@ -23,7 +23,7 @@ class FreeplayState extends MusicBeatState
 	var songs:Array<SongMetadata> = [];
 
 	// Echoes: which section is open ("story", "bonus" or "nightmare"), picked in FreeplaySectionState
-	public static var curSection:String = 'story';
+	public static var curCategory:String = 'story';
 	public static function resetSelection() curSelected = 0;
 	var sectionText:FlxText;
 
@@ -87,7 +87,7 @@ class FreeplayState extends MusicBeatState
 			var leWeek:WeekData = WeekData.weeksLoaded.get(WeekData.weeksList[i]);
 
 			// Echoes: only this section's weeks; locked ones show as "???" unless hiddenUntilUnlocked
-			if(FreeplayUnlocks.getCategory(leWeek) != curSection) continue;
+			if(FreeplayUnlocks.getCategory(leWeek) != curCategory) continue;
 			var locked:Bool = !FreeplayUnlocks.isWeekUnlocked(leWeek, WeekData.weeksList[i]);
 			if(locked && leWeek.hiddenUntilUnlocked) continue;
 			var leSongs:Array<String> = [];
@@ -171,8 +171,8 @@ class FreeplayState extends MusicBeatState
 		add(scoreText);
 
 		var sectionNames:Map<String, String> = ['story' => 'STORY', 'bonus' => 'BONUS', 'nightmare' => 'NIGHTMARE'];
-		sectionText = new FlxText(12, 8, 0, sectionNames.get(curSection), 40);
-		sectionText.setFormat(Paths.font("vcr.ttf"), 40, curSection == 'nightmare' ? FlxColor.RED : FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		sectionText = new FlxText(12, 8, 0, sectionNames.get(curCategory), 40);
+		sectionText.setFormat(Paths.font("vcr.ttf"), 40, curCategory == 'nightmare' ? FlxColor.RED : FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
 		sectionText.borderSize = 2;
 		add(sectionText);
 
