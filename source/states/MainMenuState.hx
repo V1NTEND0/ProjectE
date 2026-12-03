@@ -289,7 +289,7 @@ class MainMenuState extends MusicBeatState
 				case 'story_mode':
 					MusicBeatState.switchState(new StoryMenuState());
 				case 'freeplay':
-					MusicBeatState.switchState(new FreeplayState());
+					MusicBeatState.switchState(new FreeplaySectionState()); // Echoes: Story / Bonus / Nightmare select
 				case 'stories':
 					MusicBeatState.switchState(new StoriesState());
 				case 'credits':

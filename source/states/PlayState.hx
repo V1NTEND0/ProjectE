@@ -2501,6 +2501,9 @@ class PlayState extends MusicBeatState
 						StoryMenuState.weekCompleted.set(WeekData.weeksList[storyWeek], true);
 						Highscore.saveWeekScore(WeekData.getWeekFileName(), campaignScore, storyDifficulty);
 
+						// Echoes: remember weeks beaten on Master (unlocks Nightmare songs in Freeplay)
+						backend.FreeplayUnlocks.onStoryWeekBeaten(WeekData.getCurrentWeek(), WeekData.weeksList[storyWeek], Difficulty.getString(storyDifficulty, false));
+
 						FlxG.save.data.weekCompleted = StoryMenuState.weekCompleted;
 						FlxG.save.flush();
 					}
